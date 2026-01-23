@@ -1,0 +1,9 @@
+{
+  "name": "orchestrator-v2",
+  "version-string": "0.1.0",
+  "dependencies": [
+    "boost",
+    "nlohmann-json",
+    "mongo-cxx-driver"
+  ]
+}

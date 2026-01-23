@@ -1,0 +1,20 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+.vs/
+.vscode/
+
+
+# vcpkg
+vcpkg/
+vcpkg_installed/
+vcpkg/buildtrees/
+vcpkg/downloads/
+vcpkg/packages/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
