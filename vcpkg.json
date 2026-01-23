@@ -2,8 +2,14 @@
   "name": "orchestrator-v2",
   "version-string": "0.1.0",
   "dependencies": [
-    "boost",
+    "boost-headers",
+    "boost-beast",
+    "boost-system",
+    "openssl",
+    "spdlog",
     "nlohmann-json",
     "mongo-cxx-driver"
   ]
 }
+
+
