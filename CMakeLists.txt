@@ -115,3 +115,31 @@ target_include_directories(tests_ingestor_pipeline_integration PRIVATE
     ${CMAKE_SOURCE_DIR}/src
 )
 
+add_executable(tests_shoonya_auth 
+    tests/test_shoonya_auth.cpp
+    src/oms/shoonya/login/AuthShoonya.cpp
+)
+target_link_libraries(tests_shoonya_auth PRIVATE 
+    networking
+    nlohmann_json::nlohmann_json
+    spdlog::spdlog
+)
+target_include_directories(tests_shoonya_auth PRIVATE 
+    ${CMAKE_SOURCE_DIR}/tests
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_executable(tests_shoonya_marketwatch 
+    tests/test_shoonya_marketwatch.cpp
+    src/oms/shoonya/marketwatch/MarketWatchShoonya.cpp
+)
+target_link_libraries(tests_shoonya_marketwatch PRIVATE 
+    networking
+    nlohmann_json::nlohmann_json
+    spdlog::spdlog
+)
+target_include_directories(tests_shoonya_marketwatch PRIVATE 
+    ${CMAKE_SOURCE_DIR}/tests
+    ${CMAKE_SOURCE_DIR}/src
+)
+
