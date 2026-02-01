@@ -5,6 +5,7 @@
 #include <memory>
 #include "../../storage/Mongo.h"
 #include "../../common/Candle.h"
+#include "../../interfaces/storage/ICandleStorage.h"
 #include <bsoncxx/builder/stream/document.hpp>
 #include <bsoncxx/builder/stream/helpers.hpp>
 
@@ -14,7 +15,7 @@ namespace orchestrator::ingestor::storage {
  * Candle-specific storage class using generalized Mongo storage.
  * Handles storage and retrieval of candle data in MongoDB timeseries collections.
  */
-class CandleStorage {
+class CandleStorage : public orchestrator::interfaces::storage::ICandleStorage {
 public:
     /**
      * Constructor
@@ -44,7 +45,7 @@ public:
      * @param candles Vector of candles to insert
      * @return true if insertion was successful
      */
-    bool mongopush(const std::string& stock, const std::vector<orchestrator::common::Candle>& candles);
+    bool mongopush(const std::string& stock, const std::vector<orchestrator::common::Candle>& candles) override;
 
     /**
      * Import candles from MongoDB for a specific stock.
@@ -57,7 +58,7 @@ public:
      */
     std::vector<orchestrator::common::Candle> import(const std::string& stock,
                                                       int64_t startTime = 0,
-                                                      int64_t endTime = 0);
+                                                      int64_t endTime = 0) override;
 
     /**
      * Get the collection name for a stock.
