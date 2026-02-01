@@ -76,9 +76,38 @@ set_target_properties(test_enrich_live PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+# Test executable for mongo storage
+add_executable(test_mongo
+    test_mongo.cpp
+)
+
+target_include_directories(test_mongo PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+find_package(mongocxx CONFIG REQUIRED)
+find_package(bsoncxx CONFIG REQUIRED)
+
+target_link_libraries(test_mongo PRIVATE
+    storage
+    candle_storage
+    GTest::gtest
+    GTest::gtest_main
+    spdlog::spdlog
+    mongo::mongocxx_static
+    mongo::bsoncxx_static
+)
+
+# Set output directory to build root instead of build/tests
+set_target_properties(test_mongo PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
 # Enable testing
 enable_testing()
 add_test(NAME EnrichAuthTest COMMAND test_enrich_auth)
 add_test(NAME EnrichHistoricTest COMMAND test_enrich_historic)
 add_test(NAME EnrichLiveTest COMMAND test_enrich_live)
+add_test(NAME MongoTest COMMAND test_mongo)
 
