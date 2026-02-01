@@ -1,0 +1,56 @@
+class Live{
+    Public:
+        void start() override;
+        void stop() override;
+        bool isHealthy() override;
+        void setLiveMarketDataCallback(orchestrator::interfaces::LiveMarketDataCallback callback) override;
+        bool authenticate(const nlohmann::json& authJson) override;
+        bool subscribe(const nlohmann::json& subscribeJson) override;
+        bool unsubscribe(const nlohmann::json& unsubscribeJson) override;
+         
+    Private:
+         bool connect(const std::string& authToken = "", const std::string& userId = "") override;
+    // Internal WebSocket client wrapper
+    class EnrichMoneyWebsocketClient : public networking::WebsocketClientBase {
+        public:
+            EnrichMoneyWebsocketClient(EnrichMoneyIngestor* parent,
+                                    const std::string& host, const std::string& port,
+                                    const std::string& path,
+                                    const nlohmann::json& authHeaders,
+                                    const networking::ReconnectConfig& reconnectConfig);
+            
+            std::string getLogPrefix() const override;
+            void onMessage(const std::string& payload, bool isBinary) override;
+
+        protected:
+            void configureWebSocket() override;
+            void onConnected() override;
+            void onDisconnected() override;
+            void onError(const std::string& context, boost::beast::error_code ec) override;
+
+        private:
+            EnrichMoneyIngestor* parent_;
+            nlohmann::json authHeaders_;
+        };
+
+        std::unique_ptr<EnrichMoneyWebsocketClient> wsClient_;
+        orchestrator::interfaces::LiveMarketDataCallback callback_;
+        std::mutex callbackMutex_;
+        std::string host_;
+        std::string port_;
+        std::string path_;
+        std::string authToken_;  // x_authorization token (provided via connect())
+        std::string userId_;     // user_id (provided via connect())
+        nlohmann::json authHeaders_;
+        networking::ReconnectConfig reconnectConfig_;
+}
+
+
+
+
+class Zerodha:::inherit live{
+
+    live::queuewring{
+
+    }
+}

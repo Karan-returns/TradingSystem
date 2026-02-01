@@ -1,0 +1,9 @@
+  struct Candle =  {
+        "Volume": long long or int_64 or any best suitable datastructures 
+        "Close": float
+        "Low": float,
+        "Open": float
+        "DT": long long
+        "High": float
+    },
+
