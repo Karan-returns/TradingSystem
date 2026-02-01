@@ -104,10 +104,76 @@ set_target_properties(test_mongo PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+# Test executable for pipeline
+add_executable(test_pipeline
+    test_pipeline.cpp
+)
+
+target_include_directories(test_pipeline PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+find_package(mongocxx CONFIG REQUIRED)
+find_package(bsoncxx CONFIG REQUIRED)
+
+target_link_libraries(test_pipeline PRIVATE
+    pipeline
+    enrich_historic
+    enrich_live
+    enrich_auth
+    candle_storage
+    storage
+    networking
+    GTest::gtest
+    GTest::gtest_main
+    nlohmann_json::nlohmann_json
+    spdlog::spdlog
+    mongo::mongocxx_static
+    mongo::bsoncxx_static
+)
+
+# Set output directory to build root instead of build/tests
+set_target_properties(test_pipeline PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
+# Test executable for market watch
+add_executable(test_marketwatch
+    test_marketwatch.cpp
+)
+
+target_include_directories(test_marketwatch PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+find_package(CURL REQUIRED)
+
+target_link_libraries(test_marketwatch PRIVATE
+    GTest::gtest
+    GTest::gtest_main
+    spdlog::spdlog
+    CURL::libcurl
+)
+
+# Add source files directly
+target_sources(test_marketwatch PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/common/MarketWatchDownloader.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/MarketWatchParser.cpp
+)
+
+# Set output directory to build root instead of build/tests
+set_target_properties(test_marketwatch PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
 # Enable testing
 enable_testing()
 add_test(NAME EnrichAuthTest COMMAND test_enrich_auth)
 add_test(NAME EnrichHistoricTest COMMAND test_enrich_historic)
 add_test(NAME EnrichLiveTest COMMAND test_enrich_live)
 add_test(NAME MongoTest COMMAND test_mongo)
+add_test(NAME PipelineTest COMMAND test_pipeline)
+add_test(NAME MarketWatchTest COMMAND test_marketwatch)
 

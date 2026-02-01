@@ -146,9 +146,24 @@ std::vector<orchestrator::common::Candle> CandleStorage::import(const std::strin
         // Query using generalized Mongo class
         auto results = mongo_->find(collectionName, filter_doc.view(), sort_doc.view());
         
+        // Parse results to candles - handle empty results gracefully
+        if (results.begin() == results.end()) {
+            spdlog::info("[CandleStorage] No documents found for stock: {}", stock);
+            return candles;  // Return empty vector
+        }
+        
         // Parse results to candles
         for (const auto& doc : results) {
-            candles.push_back(candleParser(doc));
+            try {
+                orchestrator::common::Candle candle = candleParser(doc);
+                // Only add candles with valid timestamps (DT > 0)
+                if (candle.DT > 0) {
+                    candles.push_back(candle);
+                }
+            } catch (const std::exception& e) {
+                spdlog::warn("[CandleStorage] Error parsing document for stock {}: {}", stock, e.what());
+                // Continue processing other documents
+            }
         }
         
         spdlog::info("[CandleStorage] Imported {} candles for stock: {}", candles.size(), stock);
@@ -163,50 +178,94 @@ orchestrator::common::Candle CandleStorage::candleParser(const bsoncxx::document
     orchestrator::common::Candle candle;
     
     try {
-        // Extract fields from BSON document
-        auto dt_elem = doc["DT"];
-        auto open_elem = doc["Open"];
-        auto high_elem = doc["High"];
-        auto low_elem = doc["Low"];
-        auto close_elem = doc["Close"];
-        auto volume_elem = doc["Volume"];
+        // Extract fields from BSON document - use find() to safely check if fields exist
+        auto dt_elem = doc.find("DT");
+        auto open_elem = doc.find("Open");
+        auto high_elem = doc.find("High");
+        auto low_elem = doc.find("Low");
+        auto close_elem = doc.find("Close");
+        auto volume_elem = doc.find("Volume");
         
-        if (dt_elem.type() == bsoncxx::type::k_date) {
-            // BSON datetime stores milliseconds, convert to seconds
-            candle.DT = dt_elem.get_date().to_int64() / 1000;
-        } else if (dt_elem.type() == bsoncxx::type::k_int64) {
-            // Fallback for legacy data stored as int64
-            candle.DT = dt_elem.get_int64().value;
+        // Parse DT (timestamp) - check if element exists and is valid
+        if (dt_elem != doc.end() && dt_elem->type() != bsoncxx::type::k_null) {
+            if (dt_elem->type() == bsoncxx::type::k_date) {
+                // BSON datetime stores milliseconds, convert to seconds
+                candle.DT = dt_elem->get_date().to_int64() / 1000;
+            } else if (dt_elem->type() == bsoncxx::type::k_int64) {
+                // Fallback for legacy data stored as int64
+                candle.DT = dt_elem->get_int64().value;
+            } else {
+                spdlog::warn("[CandleStorage] DT field has unexpected type: {}", static_cast<int>(dt_elem->type()));
+                candle.DT = 0;
+            }
+        } else {
+            // DT field is missing or null - this is expected for empty/invalid documents
+            candle.DT = 0;
         }
         
-        if (open_elem && open_elem.type() == bsoncxx::type::k_double) {
-            candle.Open = static_cast<float>(open_elem.get_double().value);
-        } else if (open_elem && open_elem.type() == bsoncxx::type::k_int32) {
-            candle.Open = static_cast<float>(open_elem.get_int32().value);
+        // Parse Open price
+        if (open_elem != doc.end() && open_elem->type() != bsoncxx::type::k_null) {
+            if (open_elem->type() == bsoncxx::type::k_double) {
+                candle.Open = static_cast<float>(open_elem->get_double().value);
+            } else if (open_elem->type() == bsoncxx::type::k_int32) {
+                candle.Open = static_cast<float>(open_elem->get_int32().value);
+            } else {
+                candle.Open = 0.0f;
+            }
+        } else {
+            candle.Open = 0.0f;
         }
         
-        if (high_elem && high_elem.type() == bsoncxx::type::k_double) {
-            candle.High = static_cast<float>(high_elem.get_double().value);
-        } else if (high_elem && high_elem.type() == bsoncxx::type::k_int32) {
-            candle.High = static_cast<float>(high_elem.get_int32().value);
+        // Parse High price
+        if (high_elem != doc.end() && high_elem->type() != bsoncxx::type::k_null) {
+            if (high_elem->type() == bsoncxx::type::k_double) {
+                candle.High = static_cast<float>(high_elem->get_double().value);
+            } else if (high_elem->type() == bsoncxx::type::k_int32) {
+                candle.High = static_cast<float>(high_elem->get_int32().value);
+            } else {
+                candle.High = 0.0f;
+            }
+        } else {
+            candle.High = 0.0f;
         }
         
-        if (low_elem && low_elem.type() == bsoncxx::type::k_double) {
-            candle.Low = static_cast<float>(low_elem.get_double().value);
-        } else if (low_elem && low_elem.type() == bsoncxx::type::k_int32) {
-            candle.Low = static_cast<float>(low_elem.get_int32().value);
+        // Parse Low price
+        if (low_elem != doc.end() && low_elem->type() != bsoncxx::type::k_null) {
+            if (low_elem->type() == bsoncxx::type::k_double) {
+                candle.Low = static_cast<float>(low_elem->get_double().value);
+            } else if (low_elem->type() == bsoncxx::type::k_int32) {
+                candle.Low = static_cast<float>(low_elem->get_int32().value);
+            } else {
+                candle.Low = 0.0f;
+            }
+        } else {
+            candle.Low = 0.0f;
         }
         
-        if (close_elem && close_elem.type() == bsoncxx::type::k_double) {
-            candle.Close = static_cast<float>(close_elem.get_double().value);
-        } else if (close_elem && close_elem.type() == bsoncxx::type::k_int32) {
-            candle.Close = static_cast<float>(close_elem.get_int32().value);
+        // Parse Close price
+        if (close_elem != doc.end() && close_elem->type() != bsoncxx::type::k_null) {
+            if (close_elem->type() == bsoncxx::type::k_double) {
+                candle.Close = static_cast<float>(close_elem->get_double().value);
+            } else if (close_elem->type() == bsoncxx::type::k_int32) {
+                candle.Close = static_cast<float>(close_elem->get_int32().value);
+            } else {
+                candle.Close = 0.0f;
+            }
+        } else {
+            candle.Close = 0.0f;
         }
         
-        if (volume_elem.type() == bsoncxx::type::k_int64) {
-            candle.Volume = volume_elem.get_int64().value;
-        } else if (volume_elem.type() == bsoncxx::type::k_int32) {
-            candle.Volume = static_cast<int64_t>(volume_elem.get_int32().value);
+        // Parse Volume
+        if (volume_elem != doc.end() && volume_elem->type() != bsoncxx::type::k_null) {
+            if (volume_elem->type() == bsoncxx::type::k_int64) {
+                candle.Volume = volume_elem->get_int64().value;
+            } else if (volume_elem->type() == bsoncxx::type::k_int32) {
+                candle.Volume = static_cast<int64_t>(volume_elem->get_int32().value);
+            } else {
+                candle.Volume = 0;
+            }
+        } else {
+            candle.Volume = 0;
         }
     } catch (const std::exception& e) {
         spdlog::warn("[CandleStorage] Error parsing candle document: {}", e.what());

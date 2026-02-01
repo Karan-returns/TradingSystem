@@ -10,7 +10,7 @@ namespace orchestrator::ingestor::auth {
  * Authenticator implementation for EnrichMoney authentication service.
  * Implements IAuthenticator interface for HTTP-based authentication.
  */
-class AuthEnrichMoney : public interfaces::ingestor::IAuthenticator {
+class AuthEnrichMoney : public ::interfaces::ingestor::IAuthenticator {
 public:
     /**
      * Constructor

@@ -174,7 +174,7 @@ std::vector<orchestrator::common::Candle> EnrichMoneyHistoric::fetch(
                 try {
                     json responseJson = json::parse(last_response.body());
                     spdlog::info("[EnrichMoneyHistoric] Request successful on attempt {}", (attempt + 1));
-                    spdlog::info("[EnrichMoneyHistoric] Response structure: {}", responseJson.dump(2));
+                    // Response structure logging removed to reduce output
                     
                     // Parse the response and convert to Candle vector
                     // Try different possible response structures
@@ -214,7 +214,7 @@ std::vector<orchestrator::common::Candle> EnrichMoneyHistoric::fetch(
                                 candles.push_back(candle);
                             } catch (const std::exception& e) {
                                 spdlog::warn("[EnrichMoneyHistoric] Failed to parse candle: {}", e.what());
-                                spdlog::debug("[EnrichMoneyHistoric] Candle JSON: {}", candleJson.dump());
+                                // Candle JSON dump removed to reduce output
                             }
                         }
                         spdlog::info("[EnrichMoneyHistoric] Successfully parsed {} candles", candles.size());
@@ -304,14 +304,33 @@ orchestrator::common::Candle EnrichMoneyHistoric::Candleparser(const json& j) {
         }
 
         // Date-Time (DT) - could be timestamp or date string
+        // Helper lambda to parse and normalize timestamp (handle both seconds and milliseconds)
+        auto parseTimestamp = [](int64_t rawTimestamp) -> int64_t {
+            // If timestamp is less than a reasonable date (Jan 1, 2000 = 946684800 seconds),
+            // it might be in milliseconds, so divide by 1000
+            // If timestamp is greater than a reasonable future date (Jan 1, 2100 = 4102444800 seconds),
+            // it's likely in milliseconds, so divide by 1000
+            if (rawTimestamp < 946684800) {
+                // Very small number, likely milliseconds
+                return rawTimestamp / 1000;
+            } else if (rawTimestamp > 4102444800) {
+                // Very large number, likely milliseconds
+                return rawTimestamp / 1000;
+            }
+            // Otherwise assume it's already in seconds
+            return rawTimestamp;
+        };
+
         if (j.contains("DT")) {
             // Try to parse as int64_t first (timestamp)
             if (j["DT"].is_number()) {
-                candle.DT = j["DT"].get<int64_t>();
+                int64_t rawTimestamp = j["DT"].get<int64_t>();
+                candle.DT = parseTimestamp(rawTimestamp);
             } else if (j["DT"].is_string()) {
                 // If it's a string, try to parse as timestamp
                 try {
-                    candle.DT = std::stoll(j["DT"].get<std::string>());
+                    int64_t rawTimestamp = std::stoll(j["DT"].get<std::string>());
+                    candle.DT = parseTimestamp(rawTimestamp);
                 } catch (...) {
                     spdlog::warn("[EnrichMoneyHistoric::Candleparser] Failed to parse DT as number");
                     candle.DT = 0;
@@ -321,10 +340,12 @@ orchestrator::common::Candle EnrichMoneyHistoric::Candleparser(const json& j) {
             }
         } else if (j.contains("dt")) {
             if (j["dt"].is_number()) {
-                candle.DT = j["dt"].get<int64_t>();
+                int64_t rawTimestamp = j["dt"].get<int64_t>();
+                candle.DT = parseTimestamp(rawTimestamp);
             } else if (j["dt"].is_string()) {
                 try {
-                    candle.DT = std::stoll(j["dt"].get<std::string>());
+                    int64_t rawTimestamp = std::stoll(j["dt"].get<std::string>());
+                    candle.DT = parseTimestamp(rawTimestamp);
                 } catch (...) {
                     candle.DT = 0;
                 }
@@ -335,10 +356,12 @@ orchestrator::common::Candle EnrichMoneyHistoric::Candleparser(const json& j) {
             // Some APIs use "Date" field
             std::string dateField = j.contains("Date") ? "Date" : "date";
             if (j[dateField].is_number()) {
-                candle.DT = j[dateField].get<int64_t>();
+                int64_t rawTimestamp = j[dateField].get<int64_t>();
+                candle.DT = parseTimestamp(rawTimestamp);
             } else if (j[dateField].is_string()) {
                 try {
-                    candle.DT = std::stoll(j[dateField].get<std::string>());
+                    int64_t rawTimestamp = std::stoll(j[dateField].get<std::string>());
+                    candle.DT = parseTimestamp(rawTimestamp);
                 } catch (...) {
                     candle.DT = 0;
                 }
@@ -362,7 +385,7 @@ orchestrator::common::Candle EnrichMoneyHistoric::Candleparser(const json& j) {
 
     } catch (const std::exception& e) {
         spdlog::error("[EnrichMoneyHistoric::Candleparser] Exception while parsing candle: {}", e.what());
-        spdlog::debug("[EnrichMoneyHistoric::Candleparser] JSON: {}", j.dump());
+        // JSON dump removed to reduce output
         throw; // Re-throw to let caller handle
     }
 
