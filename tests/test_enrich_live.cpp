@@ -54,6 +54,11 @@ TEST(EnrichLiveTest, ConnectAndReceiveData) {
     reconnectConfig.backoffMultiplier = 1.5;
     reconnectConfig.maxDelay = std::chrono::milliseconds(30000);      // 30 seconds
     reconnectConfig.maxAttempts = 0;  // 0 = unlimited retries
+    
+    // Heartbeat configuration - EnrichMoney expects JSON heartbeat messages
+    reconnectConfig.heartbeatEnabled = true;
+    reconnectConfig.heartbeatInterval = std::chrono::milliseconds(30000);  // 30 seconds
+    reconnectConfig.heartbeatMessage = R"({"t":"h"})";  // Application-level heartbeat
 
     // Step 1: Perform HTTP authentication to get credentials
     std::cout << "[Step 1] Performing HTTP authentication...\n";
@@ -140,11 +145,11 @@ TEST(EnrichLiveTest, ConnectAndReceiveData) {
     }
 
     // Step 6: Monitor connection and receive messages for a short period
+    const int testDurationSeconds = 300;
     std::cout << "\n✅ Connection successful! Monitoring connection for " << testDurationSeconds << " seconds...\n";
     std::cout << "Waiting to receive live market data...\n\n";
 
     int checkCount = 0;
-    const int testDurationSeconds = 300;
     const int totalChecks = testDurationSeconds / 5;  // Check every 5 seconds
     
     while (checkCount < totalChecks && g_running.load()) {

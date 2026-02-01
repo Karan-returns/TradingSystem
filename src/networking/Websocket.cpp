@@ -22,6 +22,9 @@ WebsocketClientBase::WebsocketClientBase(const std::string& host, const std::str
   
   // Create reconnect timer
   reconnectTimer_ = std::make_unique<net::steady_timer>(ioc_);
+  
+  // Create heartbeat timer
+  heartbeatTimer_ = std::make_unique<net::steady_timer>(ioc_);
 }
 
 WebsocketClientBase::~WebsocketClientBase() {
@@ -43,6 +46,7 @@ void WebsocketClientBase::initConnection() {
 void WebsocketClientBase::stopIoContext() {
   shouldStop_.store(true, std::memory_order_release);
   cancelReconnection();
+  stopHeartbeat();
   
   ioc_.stop();
   if (ioThread_.joinable()) {
@@ -82,6 +86,9 @@ void WebsocketClientBase::disconnect() {
   }
   
   spdlog::info("{} Disconnecting WebSocket...", getLogPrefix());
+  
+  // Stop heartbeat
+  stopHeartbeat();
   
   // Mark as disconnected immediately to prevent new operations
   isConnected_.store(false, std::memory_order_release);
@@ -209,6 +216,11 @@ void WebsocketClientBase::onHandshake(beast::error_code ec) {
 
   // Start reading messages
   startReading();
+  
+  // Start heartbeat/keepalive if enabled
+  if (reconnectConfig_.heartbeatEnabled) {
+    startHeartbeat();
+  }
 }
 
 //=============================================================================
@@ -520,6 +532,9 @@ void WebsocketClientBase::onClose(beast::error_code ec) {
     spdlog::info("{} WebSocket closed gracefully", getLogPrefix());
   }
   
+  // Stop heartbeat when disconnecting
+  stopHeartbeat();
+  
   // Ensure we're marked as disconnected
   bool wasConnected = isConnected_.exchange(false, std::memory_order_acq_rel);
   
@@ -541,6 +556,122 @@ void WebsocketClientBase::onClose(beast::error_code ec) {
 
 bool WebsocketClientBase::isConnected() const {
   return isConnected_.load(std::memory_order_acquire);
+}
+
+//=============================================================================
+// Heartbeat/Keepalive
+//=============================================================================
+void WebsocketClientBase::startHeartbeat() {
+  if (!reconnectConfig_.heartbeatEnabled) {
+    return;
+  }
+  
+  if (!isConnected_.load(std::memory_order_acquire)) {
+    return;
+  }
+  
+  spdlog::debug("{} Starting heartbeat with interval {}ms", 
+                getLogPrefix(), reconnectConfig_.heartbeatInterval.count());
+  if (!reconnectConfig_.heartbeatMessage.empty()) {
+    spdlog::debug("{} Using application-level heartbeat: {}", 
+                  getLogPrefix(), reconnectConfig_.heartbeatMessage);
+  } else {
+    spdlog::debug("{} Using WebSocket ping frames", getLogPrefix());
+  }
+  
+  // Schedule first heartbeat
+  scheduleNextHeartbeat();
+}
+
+void WebsocketClientBase::stopHeartbeat() {
+  if (heartbeatTimer_) {
+    try {
+      heartbeatTimer_->cancel();
+    } catch (...) {
+      // Ignore cancellation errors
+    }
+  }
+}
+
+void WebsocketClientBase::sendPing() {
+  if (!ws_ || !isConnected_.load(std::memory_order_acquire)) {
+    return;
+  }
+  
+  try {
+    // If heartbeatMessage is provided, send it as a text message (application-level heartbeat)
+    // Otherwise, send WebSocket ping frame (protocol-level heartbeat)
+    if (!reconnectConfig_.heartbeatMessage.empty()) {
+      // Send application-level heartbeat message
+      sendText(reconnectConfig_.heartbeatMessage);
+      spdlog::info("{} Sent heartbeat: {}", 
+                   getLogPrefix(), reconnectConfig_.heartbeatMessage);
+      // Schedule next heartbeat
+      scheduleNextHeartbeat();
+    } else {
+      // Send WebSocket ping frame (protocol-level)
+      ws_->async_ping("",
+                      [this](beast::error_code ec) {
+                        onPingSent(ec);
+                      });
+      spdlog::info("{} Sent WebSocket ping frame", getLogPrefix());
+    }
+  } catch (const std::exception& e) {
+    spdlog::error("{} Exception sending heartbeat: {}", getLogPrefix(), e.what());
+    // If heartbeat fails, connection might be broken
+    bool wasConnected = isConnected_.exchange(false, std::memory_order_acq_rel);
+    if (wasConnected) {
+      onDisconnected();
+      scheduleReconnect();
+    }
+  }
+}
+
+void WebsocketClientBase::onPingSent(beast::error_code ec) {
+  if (ec) {
+    if (ec == net::error::operation_aborted) {
+      return; // Operation was cancelled
+    }
+    
+    spdlog::warn("{} WebSocket ping failed: {}", getLogPrefix(), ec.message());
+    
+    // If ping fails, connection might be broken
+    bool wasConnected = isConnected_.exchange(false, std::memory_order_acq_rel);
+    if (wasConnected) {
+      onDisconnected();
+      scheduleReconnect();
+    }
+    return;
+  }
+  
+  // Schedule next heartbeat
+  scheduleNextHeartbeat();
+}
+
+void WebsocketClientBase::scheduleNextHeartbeat() {
+  if (!isConnected_.load(std::memory_order_acquire) || 
+      shouldStop_.load(std::memory_order_acquire)) {
+    return;
+  }
+  
+  heartbeatTimer_->expires_after(reconnectConfig_.heartbeatInterval);
+  heartbeatTimer_->async_wait([this](beast::error_code ec) {
+    if (ec == net::error::operation_aborted) {
+      return; // Timer was cancelled
+    }
+    if (ec) {
+      spdlog::error("{} Heartbeat timer error: {}", getLogPrefix(), ec.message());
+      return;
+    }
+    
+    // Check if still connected
+    if (!isConnected_.load(std::memory_order_acquire) || 
+        shouldStop_.load(std::memory_order_acquire)) {
+      return;
+    }
+    
+    sendPing();
+  });
 }
 
 } // namespace networking

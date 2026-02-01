@@ -39,6 +39,11 @@ struct ReconnectConfig {
   double backoffMultiplier = 2.0;
   std::chrono::milliseconds maxDelay{60000};      // 60 seconds
   uint32_t maxAttempts = 0;                      // 0 = unlimited
+  
+  // Heartbeat/Keepalive configuration
+  bool heartbeatEnabled = true;                  // Enable WebSocket ping frames
+  std::chrono::milliseconds heartbeatInterval{30000};  // Send ping every 30 seconds
+  std::string heartbeatMessage = "";             // Application-level heartbeat message (empty = use WebSocket ping)
 };
 
 /**
@@ -50,6 +55,7 @@ struct ReconnectConfig {
  * - Thread-safe message queuing
  * - SSL/TLS with certificate verification
  * - Customizable authorization headers
+ * - Automatic heartbeat/keepalive with WebSocket ping frames
  */
 class WebsocketClientBase {
 public:
@@ -145,6 +151,9 @@ protected:
 
   // Reconnection timer
   std::unique_ptr<net::steady_timer> reconnectTimer_;
+  
+  // Heartbeat/Keepalive timer
+  std::unique_ptr<net::steady_timer> heartbeatTimer_;
 
   // Virtual methods for derived classes to override
   /**
@@ -215,6 +224,13 @@ private:
   void stopIoContext();
   void doClose();
   void onClose(beast::error_code ec);
+  
+  // Heartbeat/Keepalive
+  void startHeartbeat();
+  void stopHeartbeat();
+  void sendPing();
+  void onPingSent(beast::error_code ec);
+  void scheduleNextHeartbeat();
 };
 
 } // namespace networking
