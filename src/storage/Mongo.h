@@ -67,9 +67,9 @@ public:
      * @param filter BSON filter document
      * @param sort Optional sort document (empty = no sort)
      * @param limit Optional limit (0 = no limit)
-     * @return Vector of BSON document views
+     * @return Vector of BSON document values (owns the data)
      */
-    std::vector<bsoncxx::document::view> find(const std::string& collectionName,
+    std::vector<bsoncxx::document::value> find(const std::string& collectionName,
                                                const bsoncxx::document::view& filter,
                                                const bsoncxx::document::view& sort = bsoncxx::document::view{},
                                                int64_t limit = 0);

@@ -140,11 +140,11 @@ TEST(EnrichLiveTest, ConnectAndReceiveData) {
     }
 
     // Step 6: Monitor connection and receive messages for a short period
-    std::cout << "\n✅ Connection successful! Monitoring connection for 30 seconds...\n";
+    std::cout << "\n✅ Connection successful! Monitoring connection for " << testDurationSeconds << " seconds...\n";
     std::cout << "Waiting to receive live market data...\n\n";
 
     int checkCount = 0;
-    const int testDurationSeconds = 30;
+    const int testDurationSeconds = 300;
     const int totalChecks = testDurationSeconds / 5;  // Check every 5 seconds
     
     while (checkCount < totalChecks && g_running.load()) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <spdlog/spdlog.h>
 #include <chrono>
+#include <fstream>
 
 namespace orchestrator::ingestor::storage {
 
@@ -155,7 +156,7 @@ std::vector<orchestrator::common::Candle> CandleStorage::import(const std::strin
         // Parse results to candles
         for (const auto& doc : results) {
             try {
-                orchestrator::common::Candle candle = candleParser(doc);
+                orchestrator::common::Candle candle = candleParser(doc.view());
                 // Only add candles with valid timestamps (DT > 0)
                 if (candle.DT > 0) {
                     candles.push_back(candle);

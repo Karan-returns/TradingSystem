@@ -3,6 +3,8 @@
 #include <iomanip>
 #include <sstream>
 #include <ctime>
+#include <fstream>
+#include <chrono>
 
 namespace orchestrator::ingestor::pipeline {
 
@@ -114,7 +116,7 @@ void Pipeline::run() {
                 // Import existing 1-minute candles from storage
                 std::vector<orchestrator::common::Candle> existingCandles = 
                     candleStorage_->import(stock.ticker);
-                
+                spdlog::info("Existing candles: {}", existingCandles.size());
                 int64_t lastAvailableDate = getLastAvailableDate(existingCandles);
                 int64_t timeNow = getCurrentTime();
 
@@ -316,6 +318,7 @@ int64_t Pipeline::getLastAvailableDate(const std::vector<orchestrator::common::C
     if (candles.empty()) {
         return 0;
     }
+
 
     // Get current time for validation
     int64_t currentTime = getCurrentTime();

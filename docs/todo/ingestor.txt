@@ -19,16 +19,12 @@ Questions
 
 
 class Historic{
-    Public:
         vector<Candle> fetch (const std::string& symbol,
                                    const std::string& interval,
                                    const std::string& start,
                                    const std::string& end,
                                    const std::string& exch,
                                    const std::string& period);
-    Private:
-        Candle Candleparser (json j);
-
 }
 
 class Authenticator{

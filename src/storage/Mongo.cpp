@@ -3,6 +3,8 @@
 #include <mongocxx/options/index.hpp>
 #include <bsoncxx/builder/basic/document.hpp>
 #include <algorithm>
+#include <fstream>
+#include <chrono>
 
 namespace orchestrator::storage {
 
@@ -149,11 +151,11 @@ bool Mongo::insertOne(const std::string& collectionName,
     }
 }
 
-std::vector<bsoncxx::document::view> Mongo::find(const std::string& collectionName,
+std::vector<bsoncxx::document::value> Mongo::find(const std::string& collectionName,
                                                  const bsoncxx::document::view& filter,
                                                  const bsoncxx::document::view& sort,
                                                  int64_t limit) {
-    std::vector<bsoncxx::document::view> results;
+    std::vector<bsoncxx::document::value> results;
     mongocxx::collection coll = database_[collectionName];
     
     try {
@@ -171,8 +173,9 @@ std::vector<bsoncxx::document::view> Mongo::find(const std::string& collectionNa
         // Execute query
         auto cursor = coll.find(filter, opts);
         
+        // Convert views to values (which own the data) to avoid lifetime issues
         for (const auto& doc : cursor) {
-            results.push_back(doc);
+            results.push_back(bsoncxx::document::value(doc));
         }
         
         spdlog::debug("[Mongo] Found {} documents in collection: {}", results.size(), collectionName);
