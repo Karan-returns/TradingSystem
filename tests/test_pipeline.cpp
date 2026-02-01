@@ -88,6 +88,11 @@ TEST(PipelineTest, RunPipeline) {
         reconnectConfig.backoffMultiplier = 1.5;
         reconnectConfig.maxDelay = std::chrono::milliseconds(30000);
         reconnectConfig.maxAttempts = 0;
+        
+        // Heartbeat configuration - EnrichMoney expects JSON heartbeat messages
+        reconnectConfig.heartbeatEnabled = true;
+        reconnectConfig.heartbeatInterval = std::chrono::milliseconds(30000);  // 30 seconds
+        reconnectConfig.heartbeatMessage = R"({"t":"h"})";  // Application-level heartbeat
 
         nlohmann::json initialAuthHeaders = nlohmann::json::object();
         auto liveIngestor = std::make_shared<EnrichMoneyIngestor>(
