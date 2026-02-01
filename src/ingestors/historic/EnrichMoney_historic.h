@@ -4,6 +4,7 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 #include "../../common/Candle.h"
+#include "../../interfaces/ingestors/IHistoricIngestor.h"
 
 namespace orchestrator::ingestor::historic {
 
@@ -12,8 +13,9 @@ using json = nlohmann::json;
 /**
  * Historic data fetcher for EnrichMoney API.
  * Fetches historical candlestick data and converts it to Candle structures.
+ * Implements IHistoricIngestor interface.
  */
-class EnrichMoneyHistoric {
+class EnrichMoneyHistoric : public orchestrator::interfaces::ingestor::IHistoricIngestor {
 public:
     /**
      * Constructor
@@ -39,7 +41,7 @@ public:
         const std::string& start,
         const std::string& end,
         const std::string& exch,
-        const std::string& period);
+        const std::string& period) override;
 
 private:
     /**

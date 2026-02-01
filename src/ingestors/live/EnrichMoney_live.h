@@ -13,7 +13,7 @@ namespace orchestrator::ingestor {
  * Live market data ingestor for EnrichMoney API.
  * Connects via WebSocket and streams real-time market data.
  */
-class EnrichMoneyIngestor {
+class EnrichMoneyIngestor : public orchestrator::interfaces::ingestor::ILiveIngestor {
 public:
     /**
      * Constructor
@@ -47,32 +47,32 @@ public:
      * @param userId User ID
      * @return true if connection was initiated successfully
      */
-    bool connect(const std::string& authToken, const std::string& userId);
+    bool connect(const std::string& authToken, const std::string& userId) override;
 
     /**
      * Start data ingestion (begins receiving messages).
      * Must be called after connect().
      */
-    void start();
+    void start() override;
 
     /**
      * Stop data ingestion and disconnect.
      */
-    void stop();
+    void stop() override;
 
     /**
      * Check if the ingestor is healthy and connected.
      * 
      * @return true if connected and healthy
      */
-    bool isHealthy();
+    bool isHealthy() override;
 
     /**
      * Set callback for live market data updates.
      * 
      * @param callback Function to call when market data is received
      */
-    void setLiveMarketDataCallback(orchestrator::interfaces::LiveMarketDataCallback callback);
+    void setLiveMarketDataCallback(orchestrator::interfaces::ingestor::LiveMarketDataCallback callback) override;
 
     /**
      * Send authentication message over WebSocket.
@@ -80,7 +80,7 @@ public:
      * @param authJson JSON object containing authentication data
      * @return true if message was sent successfully
      */
-    bool authenticate(const nlohmann::json& authJson);
+    bool authenticate(const nlohmann::json& authJson) override;
 
     /**
      * Subscribe to market data for specific instruments.
@@ -88,7 +88,7 @@ public:
      * @param subscribeJson JSON object containing subscription parameters
      * @return true if subscription message was sent successfully
      */
-    bool subscribe(const nlohmann::json& subscribeJson);
+    bool subscribe(const nlohmann::json& subscribeJson) override;
 
     /**
      * Unsubscribe from market data.
@@ -96,7 +96,7 @@ public:
      * @param unsubscribeJson JSON object containing unsubscription parameters
      * @return true if unsubscription message was sent successfully
      */
-    bool unsubscribe(const nlohmann::json& unsubscribeJson);
+    bool unsubscribe(const nlohmann::json& unsubscribeJson) override;
 
     /**
      * Get the current authentication token.
@@ -148,7 +148,7 @@ private:
     networking::ReconnectConfig reconnectConfig_;
     
     std::unique_ptr<EnrichMoneyWebsocketClient> wsClient_;
-    orchestrator::interfaces::LiveMarketDataCallback callback_;
+    orchestrator::interfaces::ingestor::LiveMarketDataCallback callback_;
 };
 
 } // namespace orchestrator::ingestor

@@ -188,7 +188,7 @@ bool EnrichMoneyIngestor::isHealthy() {
     return wsClient_ && wsClient_->isConnected();
 }
 
-void EnrichMoneyIngestor::setLiveMarketDataCallback(orchestrator::interfaces::LiveMarketDataCallback callback) {
+void EnrichMoneyIngestor::setLiveMarketDataCallback(orchestrator::interfaces::ingestor::LiveMarketDataCallback callback) {
     std::lock_guard<std::mutex> lock(callbackMutex_);
     callback_ = std::move(callback);
     spdlog::debug("{} Live market data callback set", "[EnrichMoneyIngestor]");

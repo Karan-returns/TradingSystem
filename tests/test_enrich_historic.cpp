@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
-#include "../../src/ingestors/historic/EnrichMoney_historic.h"
+#include "../../src/interfaces/ingestors/IAuthenticator.h"
 #include "../../src/ingestors/authenticators/enrich_auth.h"
+#include "../../src/ingestors/historic/EnrichMoney_historic.h"
 #include <spdlog/spdlog.h>
 #include <iostream>
 #include <iomanip>
