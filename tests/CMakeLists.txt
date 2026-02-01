@@ -1,0 +1,84 @@
+# Find packages
+find_package(GTest REQUIRED)
+find_package(nlohmann_json REQUIRED)
+find_package(spdlog CONFIG REQUIRED)
+
+# Test executable for enrich_auth
+add_executable(test_enrich_auth
+    test_enrich_auth.cpp
+)
+
+target_include_directories(test_enrich_auth PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+target_link_libraries(test_enrich_auth PRIVATE
+    enrich_auth
+    networking
+    GTest::gtest
+    GTest::gtest_main
+    nlohmann_json::nlohmann_json
+)
+
+# Set output directory to build root instead of build/tests
+set_target_properties(test_enrich_auth PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
+# Test executable for enrich_historic
+add_executable(test_enrich_historic
+    test_enrich_historic.cpp
+)
+
+target_include_directories(test_enrich_historic PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+target_link_libraries(test_enrich_historic PRIVATE
+    enrich_historic
+    enrich_auth
+    networking
+    GTest::gtest
+    GTest::gtest_main
+    nlohmann_json::nlohmann_json
+    spdlog::spdlog
+)
+
+# Set output directory to build root instead of build/tests
+set_target_properties(test_enrich_historic PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
+# Test executable for enrich_live
+add_executable(test_enrich_live
+    test_enrich_live.cpp
+)
+
+target_include_directories(test_enrich_live PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+target_link_libraries(test_enrich_live PRIVATE
+    enrich_live
+    enrich_auth
+    networking
+    GTest::gtest
+    GTest::gtest_main
+    nlohmann_json::nlohmann_json
+    spdlog::spdlog
+)
+
+# Set output directory to build root instead of build/tests
+set_target_properties(test_enrich_live PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
+# Enable testing
+enable_testing()
+add_test(NAME EnrichAuthTest COMMAND test_enrich_auth)
+add_test(NAME EnrichHistoricTest COMMAND test_enrich_historic)
+add_test(NAME EnrichLiveTest COMMAND test_enrich_live)
+

@@ -1,0 +1,36 @@
+ingestor
+- auth -->
+- historic data --> 3:40 daily call --> Candle struct
+- live data -->9:15 daily call -->unordered map
+- mongo storage --> 1 min candles will be stored
+- pipeline
+
+
+common:-
+-cronetab
+-vector string of stocks
+-types-> Candle struct --
+- BatchMongoInsertor
+
+Problems 
+
+Questions
+
+
+
+class Historic{
+    Public:
+        vector<Candle> fetch (const std::string& symbol,
+                                   const std::string& interval,
+                                   const std::string& start,
+                                   const std::string& end,
+                                   const std::string& exch,
+                                   const std::string& period);
+    Private:
+        Candle Candleparser (json j);
+
+}
+
+class Authenticator{
+
+}
