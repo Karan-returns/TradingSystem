@@ -1,0 +1,61 @@
+class Pipeline{
+    pipeline(shared<>historic,.....);
+    void run(){
+      json auth = authentication();
+      for(auto it: stocks){
+        // last data kaha tak available hai;
+        vector<Candle>Candles_stock= Mongo::import(stock);
+        long long last_aval_date=last_aval_date(Candles_stock);
+        long long time_now= chrono:now();
+        vector<Candles>Historic_candles=Historic::fetch(it,min,last_aval_date.time_now,);
+        bool mongopush= mongopush(it, Historic_candles);
+        vector<Candles>Complete_candles=Candles_stock+Historic_candles;
+        marketdata[it]=Complete_candles;
+
+        // ly for all 1 hour,1 day
+      }
+      Live::start();
+      string stockhash=stockhash();
+      Live:::subscribe(stockhash);
+      queyemanger=Common:::QueueManager();
+      Live::LiveMarketDataCallback(json j){
+        QueueManager.push(j);
+      }
+      // some how queue  data will Complete_candles let say
+      queuedata[json ltp]{
+        updatelive_candle(ltp);
+      }
+      THREAD:: time_update(){
+        for(auto it:stocks):
+        //candles pushed to unordered_map (market_data)
+      }
+
+
+    }
+    void stop();
+
+ Private:
+   auto a = Historic();
+   auto b = Live();
+   auto c = Mongo();
+   auto d = Authenticator();
+   // they will be directly fetched from chartapi
+   unordered_map<string,vector<Candle>>market_data_1min;
+   unordered_map<string,vector<Candle>>market_data_1hour;
+   unordered_map<string,vector<Candle>>market_data_1day;
+
+  // they will be computated from above um initially in historic but in  live they will work as same
+   unordered_map<string,Candle>live_candle_5min;
+   unordered_map<string,Candle>live_candle_15min;
+   unordered_map<string,Candle>live_candle_30min;;
+   unordered_map<string,Candle>live_candle_4hour;
+
+   vector<pair<string,strings>stocks;
+   long long last_aval_date(vector<Candle>Candles);
+   string stockhash();
+   void updatelive_candle(json &ltpj){
+    common::;multiletimeframe();
+    and min max function;;
+   }
+
+}

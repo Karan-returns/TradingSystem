@@ -1,0 +1,9 @@
+class Mongo{
+    Public:
+        bool mongopush(string stock, vector<Candle> candles);
+        vector<Candle> import();
+
+    Private:
+ -    
+        Candle Candleparser();
+}
