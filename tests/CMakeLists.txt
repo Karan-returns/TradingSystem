@@ -217,6 +217,28 @@ set_target_properties(test_shoonya_marketwatch PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+# Test executable for shoonya_place_order
+add_executable(test_shoonya_place_order
+    test_shoonya_place_order.cpp
+)
+
+target_include_directories(test_shoonya_place_order PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+target_link_libraries(test_shoonya_place_order PRIVATE
+    shoonya_orders
+    networking
+    nlohmann_json::nlohmann_json
+    spdlog::spdlog
+)
+
+# Set output directory to build root instead of build/tests
+set_target_properties(test_shoonya_place_order PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
 # Enable testing
 enable_testing()
 add_test(NAME EnrichAuthTest COMMAND test_enrich_auth)
