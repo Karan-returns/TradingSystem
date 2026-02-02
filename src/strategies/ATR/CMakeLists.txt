@@ -1,0 +1,11 @@
+add_library(atr_lib
+    ATR.cpp
+    ATR.h
+)
+target_include_directories(atr_lib
+  PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/src
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)

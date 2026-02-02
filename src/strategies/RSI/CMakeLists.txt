@@ -1,0 +1,11 @@
+add_library(rsi_lib
+    RSI.cpp
+    RSI.h
+)
+target_include_directories(rsi_lib
+  PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/src
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)

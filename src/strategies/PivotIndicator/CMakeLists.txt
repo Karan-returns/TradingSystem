@@ -1,0 +1,11 @@
+add_library(pivotindicator_lib
+    PivotIndicator.cpp
+    PivotIndicator.h
+)
+target_include_directories(pivotindicator_lib
+  PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/src
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)

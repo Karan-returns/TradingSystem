@@ -1,0 +1,11 @@
+add_library(sma_lib
+    SMA.cpp
+    SMA.h
+)
+target_include_directories(sma_lib
+  PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/src
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)

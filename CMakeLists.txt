@@ -28,6 +28,7 @@ endif()
 add_subdirectory(src/networking)
 add_subdirectory(src/ingestors)
 add_subdirectory(src/storage)
+add_subdirectory(src/strategies)
 
 # Add tests if enabled
 option(BUILD_TESTS "Build tests" ON)
