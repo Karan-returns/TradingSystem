@@ -6,10 +6,10 @@
 #include <mutex>
 #include <optional>
 #include <chrono>
-#include "../../common/Candle.h"
-#include "../../common/Logger.h"
+#include "Candle.h"
+#include "Logger.h"
 
-namespace orchestrator::ingestor::pipeline {
+namespace orchestrator::common {
 
 /**
  * Handles aggregation of 1-minute candles into higher timeframes.
@@ -24,7 +24,7 @@ public:
      * This is called when a new live update arrives.
      */
     void updateMinuteCandle(const std::string& symbol, 
-                           const orchestrator::common::Candle& candle);
+                           const Candle& candle);
 
     /**
      * Get aggregated live candle for a timeframe.
@@ -32,7 +32,7 @@ public:
      * @param timeframe Timeframe string ("5min", "15min", "30min", "4hour")
      * @return Optional live candle (nullopt if not found)
      */
-    std::optional<orchestrator::common::Candle> getLiveCandle(
+    std::optional<Candle> getLiveCandle(
         const std::string& symbol,
         const std::string& timeframe
     ) const;
@@ -43,7 +43,7 @@ public:
      */
     void aggregateFromMinuteCandles(
         const std::string& symbol,
-        const std::vector<orchestrator::common::Candle>& minuteCandles
+        const std::vector<Candle>& minuteCandles
     );
 
 private:
@@ -62,20 +62,20 @@ private:
     /**
      * Get reference to 1-minute candles for a symbol.
      */
-    std::vector<orchestrator::common::Candle> getMinuteCandles(const std::string& symbol) const;
+    std::vector<Candle> getMinuteCandles(const std::string& symbol) const;
 
     mutable std::mutex liveCandleMutex_;
-    std::unordered_map<std::string, orchestrator::common::Candle> liveCandle_5min_;
-    std::unordered_map<std::string, orchestrator::common::Candle> liveCandle_15min_;
-    std::unordered_map<std::string, orchestrator::common::Candle> liveCandle_30min_;
-    std::unordered_map<std::string, orchestrator::common::Candle> liveCandle_4hour_;
+    std::unordered_map<std::string, Candle> liveCandle_5min_;
+    std::unordered_map<std::string, Candle> liveCandle_15min_;
+    std::unordered_map<std::string, Candle> liveCandle_30min_;
+    std::unordered_map<std::string, Candle> liveCandle_4hour_;
     
     // Store latest 1-minute candles for aggregation
     mutable std::mutex minuteCandlesMutex_;
-    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>> minuteCandles_;
+    std::unordered_map<std::string, std::vector<Candle>> minuteCandles_;
 
     std::shared_ptr<spdlog::logger> logger_;
 };
 
-} // namespace orchestrator::ingestor::pipeline
+} // namespace orchestrator::common
 

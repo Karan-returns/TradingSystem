@@ -10,6 +10,7 @@
 #include "../../common/Candle.h"
 #include "../../common/Logger.h"
 #include "../../common/MarketWatchParser.h"
+#include "../../common/CandleAggregator.h"
 #include "../../interfaces/ingestors/IHistoricIngestor.h"
 #include "../../interfaces/ingestors/ILiveIngestor.h"
 #include "../../interfaces/ingestors/IAuthenticator.h"
@@ -19,7 +20,6 @@
 // Forward declarations
 namespace orchestrator::ingestor::pipeline {
     class LiveDataManager;
-    class CandleAggregator;
     class MarketDataStore;
 }
 
@@ -163,6 +163,23 @@ private:
     int64_t getCurrentTime() const;
 
     /**
+     * Generate storage key from exchange and tokenId.
+     * Format: "EXCHANGE|TOKENID" (e.g., "NSE|26000")
+     * @param exchange Exchange name (e.g., "nse", "bse")
+     * @param tokenId Token ID from the market data
+     * @return Storage key in format "EXCHANGE|TOKENID"
+     */
+    static std::string makeStorageKey(const std::string& exchange, const std::string& tokenId);
+
+    /**
+     * Find storage key (exchange|tokenId) from ticker symbol.
+     * Used for public API compatibility when ticker is provided.
+     * @param ticker Ticker symbol (e.g., "RELIANCE.NSE")
+     * @return Storage key in format "EXCHANGE|TOKENID" if found, empty string otherwise
+     */
+    std::string findStorageKeyFromTicker(const std::string& ticker) const;
+
+    /**
      * Find ticker symbol from tokenId and exchange.
      * @param tokenId Token ID from the market data
      * @param exchange Exchange name (e.g., "nse", "bse")
@@ -173,7 +190,7 @@ private:
     // Components
     std::unique_ptr<HistoricDataManager> historicManager_;
     std::unique_ptr<LiveDataManager> liveManager_;
-    std::unique_ptr<CandleAggregator> aggregator_;
+    std::unique_ptr<orchestrator::common::CandleAggregator> aggregator_;
     std::unique_ptr<MarketDataStore> dataStore_;
 
     // Dependencies

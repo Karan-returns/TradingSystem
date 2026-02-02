@@ -1,7 +1,6 @@
 #include "Pipeline.h"
 #include "HistoricDataManager.h"
 #include "LiveDataManager.h"
-#include "CandleAggregator.h"
 #include "MarketDataStore.h"
 #include <algorithm>
 #include <chrono>
@@ -31,7 +30,7 @@ Pipeline::Pipeline(
         stocks_
     );
     
-    aggregator_ = std::make_unique<CandleAggregator>();
+    aggregator_ = std::make_unique<orchestrator::common::CandleAggregator>();
     dataStore_ = std::make_unique<MarketDataStore>();
     
     // Print all stocks passed to constructor
@@ -101,7 +100,7 @@ Pipeline::Pipeline(
         stocks_
     );
     
-    aggregator_ = std::make_unique<CandleAggregator>();
+    aggregator_ = std::make_unique<orchestrator::common::CandleAggregator>();
     dataStore_ = std::make_unique<MarketDataStore>();
 }
 
@@ -134,11 +133,14 @@ void Pipeline::run() {
             logger_->info("Processing historic data for {}", stock.ticker);
             auto candles = historicManager_->processStock(stock);
             
-            // Store in memory
-            dataStore_->storeCandles(stock.ticker, "1min", candles);
+            // Generate storage key from exchange|tokenId for efficient live updates
+            std::string storageKey = makeStorageKey(stock.exchange, stock.tokenId);
             
-            // Initialize aggregator with candles
-            aggregator_->aggregateFromMinuteCandles(stock.ticker, candles);
+            // Store in memory using exchange|tokenId as key
+            dataStore_->storeCandles(storageKey, "1min", candles);
+            
+            // Initialize aggregator with candles using exchange|tokenId as key
+            aggregator_->aggregateFromMinuteCandles(storageKey, candles);
         }
 
         // Step 3: Start live data streaming (delegated to LiveDataManager)
@@ -185,20 +187,60 @@ std::vector<orchestrator::common::Candle> Pipeline::getMarketData(
     const std::string& symbol,
     const std::string& timeframe
 ) const {
-    return dataStore_->getCandles(symbol, timeframe);
+    // Try to interpret symbol as storage key (exchange|tokenId) first
+    // If it contains '|', treat it as storage key directly
+    if (symbol.find('|') != std::string::npos) {
+        return dataStore_->getCandles(symbol, timeframe);
+    }
+    
+    // Otherwise, treat as ticker and convert to storage key
+    std::string storageKey = findStorageKeyFromTicker(symbol);
+    if (storageKey.empty()) {
+        logger_->warn("Symbol not found for ticker: {}", symbol);
+        return {};
+    }
+    return dataStore_->getCandles(storageKey, timeframe);
 }
 
 std::optional<orchestrator::common::Candle> Pipeline::getLiveCandle(
     const std::string& symbol,
     const std::string& timeframe
 ) const {
-    return aggregator_->getLiveCandle(symbol, timeframe);
+    // Try to interpret symbol as storage key (exchange|tokenId) first
+    // If it contains '|', treat it as storage key directly
+    if (symbol.find('|') != std::string::npos) {
+        return aggregator_->getLiveCandle(symbol, timeframe);
+    }
+    
+    // Otherwise, treat as ticker and convert to storage key
+    std::string storageKey = findStorageKeyFromTicker(symbol);
+    if (storageKey.empty()) {
+        logger_->warn("Symbol not found for ticker: {}", symbol);
+        return std::nullopt;
+    }
+    return aggregator_->getLiveCandle(storageKey, timeframe);
 }
 
 int64_t Pipeline::getCurrentTime() const {
     return std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::now().time_since_epoch()
     ).count();
+}
+
+std::string Pipeline::makeStorageKey(const std::string& exchange, const std::string& tokenId) {
+    // Normalize exchange to uppercase
+    std::string exchangeUpper = exchange;
+    std::transform(exchangeUpper.begin(), exchangeUpper.end(), exchangeUpper.begin(), ::toupper);
+    return exchangeUpper + "|" + tokenId;
+}
+
+std::string Pipeline::findStorageKeyFromTicker(const std::string& ticker) const {
+    for (const auto& stock : stocks_) {
+        if (stock.ticker == ticker) {
+            return makeStorageKey(stock.exchange, stock.tokenId);
+        }
+    }
+    return "";
 }
 
 std::string Pipeline::findSymbolFromToken(const std::string& tokenId, const std::string& exchange) const {
@@ -244,12 +286,12 @@ void Pipeline::processLiveUpdate(const json& marketData) {
             return;
         }
         
-        // Find the ticker symbol from tokenId and exchange
-        std::string symbol = findSymbolFromToken(tokenId, exchange);
-        if (symbol.empty()) {
-            logger_->debug("Symbol not found for tokenId: {}, exchange: {}", tokenId, exchange);
-            return;
-        }
+        // Generate storage key directly from exchange|tokenId (no lookup needed!)
+        std::string storageKey = makeStorageKey(exchange, tokenId);
+        
+        // Find ticker for logging purposes only
+        std::string ticker = findSymbolFromToken(tokenId, exchange);
+        std::string symbolForLog = ticker.empty() ? storageKey : ticker;
         
         // Extract OHLC data - values can be strings or numbers
         float open = 0.0f;
@@ -295,7 +337,7 @@ void Pipeline::processLiveUpdate(const json& marketData) {
         
         // Print live LTP update
         logger_->info("📊 Live LTP Update - Symbol: {}, Token: {}, Exchange: {}, LTP: {:.2f}, O: {:.2f}, H: {:.2f}, L: {:.2f}, C: {:.2f}",
-                     symbol, tokenId, exchange, ltp > 0.0f ? ltp : close, open, high, low, close);
+                     symbolForLog, tokenId, exchange, ltp > 0.0f ? ltp : close, open, high, low, close);
         
         // Extract timestamp - ft field contains Unix timestamp
         int64_t timestamp = getCurrentTime(); // Default to current time
@@ -314,8 +356,8 @@ void Pipeline::processLiveUpdate(const json& marketData) {
         // Get current minute timestamp (rounded down)
         int64_t currentMinute = (timestamp / 60) * 60;
 
-        // Get existing candles for this symbol
-        auto candles = dataStore_->getCandles(symbol, "1min");
+        // Get existing candles using storage key (exchange|tokenId)
+        auto candles = dataStore_->getCandles(storageKey, "1min");
         
         // Find or create candle for current minute
         auto it = std::find_if(candles.rbegin(), candles.rend(),
@@ -343,11 +385,11 @@ void Pipeline::processLiveUpdate(const json& marketData) {
             candle.Volume = 0; // Volume not available in this format
         }
 
-        // Update in data store
-        dataStore_->updateCandle(symbol, "1min", candle);
+        // Update in data store using storage key (exchange|tokenId)
+        dataStore_->updateCandle(storageKey, "1min", candle);
         
-        // Update aggregator (handles timeframe aggregation)
-        aggregator_->updateMinuteCandle(symbol, candle);
+        // Update aggregator (handles timeframe aggregation) using storage key
+        aggregator_->updateMinuteCandle(storageKey, candle);
 
     } catch (const std::exception& e) {
         logger_->error("Error processing live update: {}", e.what());

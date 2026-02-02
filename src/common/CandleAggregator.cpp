@@ -1,14 +1,14 @@
 #include "CandleAggregator.h"
 #include <algorithm>
 
-namespace orchestrator::ingestor::pipeline {
+namespace orchestrator::common {
 
 CandleAggregator::CandleAggregator()
-    : logger_(orchestrator::common::Logger::get("CandleAggregator")) {
+    : logger_(Logger::get("CandleAggregator")) {
 }
 
 void CandleAggregator::updateMinuteCandle(const std::string& symbol, 
-                                         const orchestrator::common::Candle& candle) {
+                                         const Candle& candle) {
     // Store the minute candle
     {
         std::lock_guard<std::mutex> lock(minuteCandlesMutex_);
@@ -16,7 +16,7 @@ void CandleAggregator::updateMinuteCandle(const std::string& symbol,
         
         // Find or create candle for current minute
         auto it = std::find_if(candles.rbegin(), candles.rend(),
-            [&candle](const orchestrator::common::Candle& c) {
+            [&candle](const Candle& c) {
                 return c.DT == candle.DT;
             });
 
@@ -27,7 +27,7 @@ void CandleAggregator::updateMinuteCandle(const std::string& symbol,
             // Add new candle and keep sorted
             candles.push_back(candle);
             std::sort(candles.begin(), candles.end(),
-                [](const orchestrator::common::Candle& a, const orchestrator::common::Candle& b) {
+                [](const Candle& a, const Candle& b) {
                     return a.DT < b.DT;
                 });
         }
@@ -40,7 +40,7 @@ void CandleAggregator::updateMinuteCandle(const std::string& symbol,
     aggregateTimeframe(symbol, 240); // 4 hours
 }
 
-std::optional<orchestrator::common::Candle> CandleAggregator::getLiveCandle(
+std::optional<Candle> CandleAggregator::getLiveCandle(
     const std::string& symbol,
     const std::string& timeframe
 ) const {
@@ -65,7 +65,7 @@ std::optional<orchestrator::common::Candle> CandleAggregator::getLiveCandle(
 
 void CandleAggregator::aggregateFromMinuteCandles(
     const std::string& symbol,
-    const std::vector<orchestrator::common::Candle>& minuteCandles) {
+    const std::vector<Candle>& minuteCandles) {
     
     // Store minute candles
     {
@@ -82,7 +82,7 @@ void CandleAggregator::aggregateFromMinuteCandles(
 
 void CandleAggregator::aggregateTimeframe(const std::string& symbol, int timeframeMinutes) {
     try {
-        std::vector<orchestrator::common::Candle> minCandles = getMinuteCandles(symbol);
+        std::vector<Candle> minCandles = getMinuteCandles(symbol);
         
         if (minCandles.empty()) {
             return;
@@ -94,7 +94,7 @@ void CandleAggregator::aggregateTimeframe(const std::string& symbol, int timefra
         int64_t windowStart = ((currentTime / timeframeSeconds) * timeframeSeconds);
 
         // Find candles in the current timeframe window
-        std::vector<orchestrator::common::Candle> windowCandles;
+        std::vector<Candle> windowCandles;
         for (const auto& candle : minCandles) {
             if (candle.DT >= windowStart && candle.DT < windowStart + timeframeSeconds) {
                 windowCandles.push_back(candle);
@@ -106,7 +106,7 @@ void CandleAggregator::aggregateTimeframe(const std::string& symbol, int timefra
         }
 
         // Aggregate OHLCV
-        orchestrator::common::Candle aggregated{};
+        Candle aggregated{};
         aggregated.DT = windowStart;
         aggregated.Open = windowCandles.front().Open;
         aggregated.Close = windowCandles.back().Close;
@@ -146,11 +146,11 @@ int64_t CandleAggregator::getCurrentTime() const {
     ).count();
 }
 
-std::vector<orchestrator::common::Candle> CandleAggregator::getMinuteCandles(const std::string& symbol) const {
+std::vector<Candle> CandleAggregator::getMinuteCandles(const std::string& symbol) const {
     std::lock_guard<std::mutex> lock(minuteCandlesMutex_);
     auto it = minuteCandles_.find(symbol);
-    return (it != minuteCandles_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
+    return (it != minuteCandles_.end()) ? it->second : std::vector<Candle>{};
 }
 
-} // namespace orchestrator::ingestor::pipeline
+} // namespace orchestrator::common
 

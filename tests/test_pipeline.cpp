@@ -223,10 +223,13 @@ TEST(PipelineTest, RunPipeline) {
 
             std::cout << "✓ Pipeline running (" << (checkCount * 5) << "s elapsed)\n";
             
-            // Try to get some market data
-            auto candles = pipeline.getMarketData("RELIANCE", "1min");
-            if (!candles.empty()) {
-                std::cout << "  - RELIANCE 1min candles: " << candles.size() << "\n";
+            // Try to get market data for each stock
+            for (const auto& stock : stocks) {
+                auto candles = pipeline.getMarketData(stock.ticker, "1min");
+                if (!candles.empty()) {
+                    std::cout << "  - " << stock.ticker << " (" << stock.exchange << "|" << stock.tokenId 
+                              << ") 1min candles: " << candles.size() << "\n";
+                }
             }
         }
 
