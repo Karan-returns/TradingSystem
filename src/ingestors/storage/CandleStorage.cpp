@@ -194,7 +194,17 @@ orchestrator::common::Candle CandleStorage::candleParser(const bsoncxx::document
                 candle.DT = dt_elem->get_date().to_int64() / 1000;
             } else if (dt_elem->type() == bsoncxx::type::k_int64) {
                 // Fallback for legacy data stored as int64
-                candle.DT = dt_elem->get_int64().value;
+                // Check if timestamp is likely in milliseconds (too large for seconds)
+                // Timestamps after year 2100 in seconds would be > 4102444800
+                // If timestamp > 4102444800, it's likely in milliseconds
+                int64_t rawTimestamp = dt_elem->get_int64().value;
+                if (rawTimestamp > 4102444800) {
+                    // Likely in milliseconds, convert to seconds
+                    candle.DT = rawTimestamp / 1000;
+                } else {
+                    // Already in seconds
+                    candle.DT = rawTimestamp;
+                }
             } else {
                 spdlog::warn("[CandleStorage] DT field has unexpected type: {}", static_cast<int>(dt_elem->type()));
                 candle.DT = 0;

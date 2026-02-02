@@ -89,18 +89,42 @@ int64_t HistoricDataManager::getLastAvailableDate(const std::vector<orchestrator
 
     // Find maximum valid timestamp
     int64_t maxTimestamp = 0;
+    int64_t minFoundTimestamp = std::numeric_limits<int64_t>::max();
+    int64_t maxFoundTimestamp = 0;
+    int validCount = 0;
+    int invalidCount = 0;
+    
     for (const auto& candle : candles) {
+        // Track min/max found timestamps for debugging
+        if (candle.DT > 0) {
+            if (candle.DT < minFoundTimestamp) {
+                minFoundTimestamp = candle.DT;
+            }
+            if (candle.DT > maxFoundTimestamp) {
+                maxFoundTimestamp = candle.DT;
+            }
+        }
+        
         // Only consider valid timestamps (reasonable date range)
         if (candle.DT >= minValidTimestamp && candle.DT <= maxValidTimestamp) {
             if (candle.DT > maxTimestamp) {
                 maxTimestamp = candle.DT;
             }
+            validCount++;
+        } else if (candle.DT > 0) {
+            invalidCount++;
         }
     }
 
     // If no valid timestamps found, return 0
     if (maxTimestamp == 0) {
         logger_->warn("No valid timestamps found in {} candles, returning 0", candles.size());
+        if (candles.size() > 0) {
+            logger_->warn("Timestamp range found: min={}, max={} (valid range: {} to {})", 
+                         minFoundTimestamp, maxFoundTimestamp, minValidTimestamp, maxValidTimestamp);
+            logger_->warn("Valid timestamps: {}, Invalid (but > 0): {}, Zero timestamps: {}", 
+                         validCount, invalidCount, candles.size() - validCount - invalidCount);
+        }
         return 0;
     }
 

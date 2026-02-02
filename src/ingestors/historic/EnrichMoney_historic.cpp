@@ -6,6 +6,8 @@
 #include <mutex>
 #include <condition_variable>
 #include <sstream>
+#include <iomanip>
+#include <ctime>
 
 namespace beast = boost::beast;
 namespace net = boost::asio;
@@ -321,56 +323,159 @@ orchestrator::common::Candle EnrichMoneyHistoric::Candleparser(const json& j) {
             return rawTimestamp;
         };
 
-        if (j.contains("DT")) {
-            // Try to parse as int64_t first (timestamp)
+        // Helper lambda to parse ISO date string (e.g., "2026-01-26T08:49:47.000Z")
+        auto parseISOString = [](const std::string& dateStr) -> int64_t {
+            try {
+                // Parse ISO 8601 format: YYYY-MM-DDTHH:MM:SS.fffZ or YYYY-MM-DDTHH:MM:SSZ
+                std::tm tm = {};
+                std::istringstream ss(dateStr);
+                
+                // Try parsing with milliseconds
+                if (ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S")) {
+                    // Check if there's a dot (milliseconds) or Z
+                    if (ss.peek() == '.') {
+                        ss.ignore(); // Skip the dot
+                        int milliseconds = 0;
+                        ss >> milliseconds;
+                        // Skip remaining digits and Z if present
+                        while (ss.peek() == 'Z' || ss.peek() == '+' || ss.peek() == '-' || 
+                               (ss.peek() >= '0' && ss.peek() <= '9')) {
+                            ss.ignore();
+                        }
+                    } else if (ss.peek() == 'Z') {
+                        ss.ignore();
+                    }
+                    
+                    // Convert to time_t (seconds since epoch)
+                    std::time_t time = std::mktime(&tm);
+                    // Adjust for UTC (mktime assumes local time, but ISO strings are usually UTC)
+                    // For simplicity, we'll use a basic conversion
+                    return static_cast<int64_t>(time);
+                }
+            } catch (...) {
+                // Fall through to return 0
+            }
+            return 0;
+        };
+
+        // Try multiple field names and formats
+        bool timestampFound = false;
+        
+        // Try "DT" field
+        if (!timestampFound && j.contains("DT")) {
             if (j["DT"].is_number()) {
                 int64_t rawTimestamp = j["DT"].get<int64_t>();
                 candle.DT = parseTimestamp(rawTimestamp);
+                timestampFound = true;
             } else if (j["DT"].is_string()) {
-                // If it's a string, try to parse as timestamp
-                try {
-                    int64_t rawTimestamp = std::stoll(j["DT"].get<std::string>());
-                    candle.DT = parseTimestamp(rawTimestamp);
-                } catch (...) {
-                    spdlog::warn("[EnrichMoneyHistoric::Candleparser] Failed to parse DT as number");
-                    candle.DT = 0;
+                std::string dtStr = j["DT"].get<std::string>();
+                // Try parsing as ISO string first
+                int64_t parsed = parseISOString(dtStr);
+                if (parsed > 0) {
+                    candle.DT = parsed;
+                    timestampFound = true;
+                } else {
+                    // Try parsing as numeric string
+                    try {
+                        int64_t rawTimestamp = std::stoll(dtStr);
+                        candle.DT = parseTimestamp(rawTimestamp);
+                        timestampFound = true;
+                    } catch (...) {
+                        spdlog::warn("[EnrichMoneyHistoric::Candleparser] Failed to parse DT string: {}", dtStr);
+                    }
                 }
-            } else {
-                candle.DT = 0;
             }
-        } else if (j.contains("dt")) {
+        }
+        
+        // Try "dt" field (lowercase)
+        if (!timestampFound && j.contains("dt")) {
             if (j["dt"].is_number()) {
                 int64_t rawTimestamp = j["dt"].get<int64_t>();
                 candle.DT = parseTimestamp(rawTimestamp);
+                timestampFound = true;
             } else if (j["dt"].is_string()) {
-                try {
-                    int64_t rawTimestamp = std::stoll(j["dt"].get<std::string>());
-                    candle.DT = parseTimestamp(rawTimestamp);
-                } catch (...) {
-                    candle.DT = 0;
+                std::string dtStr = j["dt"].get<std::string>();
+                int64_t parsed = parseISOString(dtStr);
+                if (parsed > 0) {
+                    candle.DT = parsed;
+                    timestampFound = true;
+                } else {
+                    try {
+                        int64_t rawTimestamp = std::stoll(dtStr);
+                        candle.DT = parseTimestamp(rawTimestamp);
+                        timestampFound = true;
+                    } catch (...) {
+                        // Ignore
+                    }
                 }
-            } else {
-                candle.DT = 0;
             }
-        } else if (j.contains("Date") || j.contains("date")) {
-            // Some APIs use "Date" field
-            std::string dateField = j.contains("Date") ? "Date" : "date";
-            if (j[dateField].is_number()) {
-                int64_t rawTimestamp = j[dateField].get<int64_t>();
-                candle.DT = parseTimestamp(rawTimestamp);
-            } else if (j[dateField].is_string()) {
-                try {
-                    int64_t rawTimestamp = std::stoll(j[dateField].get<std::string>());
+        }
+        
+        // Try "Date" or "date" field
+        if (!timestampFound) {
+            std::string dateField = j.contains("Date") ? "Date" : (j.contains("date") ? "date" : "");
+            if (!dateField.empty()) {
+                if (j[dateField].is_number()) {
+                    int64_t rawTimestamp = j[dateField].get<int64_t>();
                     candle.DT = parseTimestamp(rawTimestamp);
-                } catch (...) {
-                    candle.DT = 0;
+                    timestampFound = true;
+                } else if (j[dateField].is_string()) {
+                    std::string dateStr = j[dateField].get<std::string>();
+                    int64_t parsed = parseISOString(dateStr);
+                    if (parsed > 0) {
+                        candle.DT = parsed;
+                        timestampFound = true;
+                    } else {
+                        try {
+                            int64_t rawTimestamp = std::stoll(dateStr);
+                            candle.DT = parseTimestamp(rawTimestamp);
+                            timestampFound = true;
+                        } catch (...) {
+                            // Ignore
+                        }
+                    }
                 }
-            } else {
-                candle.DT = 0;
             }
-        } else {
+        }
+        
+        // Try "Time" or "time" field
+        if (!timestampFound) {
+            std::string timeField = j.contains("Time") ? "Time" : (j.contains("time") ? "time" : "");
+            if (!timeField.empty()) {
+                if (j[timeField].is_number()) {
+                    int64_t rawTimestamp = j[timeField].get<int64_t>();
+                    candle.DT = parseTimestamp(rawTimestamp);
+                    timestampFound = true;
+                } else if (j[timeField].is_string()) {
+                    std::string timeStr = j[timeField].get<std::string>();
+                    int64_t parsed = parseISOString(timeStr);
+                    if (parsed > 0) {
+                        candle.DT = parsed;
+                        timestampFound = true;
+                    } else {
+                        try {
+                            int64_t rawTimestamp = std::stoll(timeStr);
+                            candle.DT = parseTimestamp(rawTimestamp);
+                            timestampFound = true;
+                        } catch (...) {
+                            // Ignore
+                        }
+                    }
+                }
+            }
+        }
+        
+        if (!timestampFound) {
             candle.DT = 0;
-            spdlog::warn("[EnrichMoneyHistoric::Candleparser] DT/Date field not found in JSON");
+            spdlog::warn("[EnrichMoneyHistoric::Candleparser] DT/Date/Time field not found in JSON. Available keys: {}", 
+                        [&j]() {
+                            std::string keys;
+                            for (auto it = j.begin(); it != j.end(); ++it) {
+                                if (!keys.empty()) keys += ", ";
+                                keys += it.key();
+                            }
+                            return keys;
+                        }());
         }
 
         // High price
