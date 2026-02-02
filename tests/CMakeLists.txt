@@ -71,6 +71,11 @@ target_link_libraries(test_enrich_live PRIVATE
     spdlog::spdlog
 )
 
+# Add MarketWatchParser source file directly
+target_sources(test_enrich_live PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/common/MarketWatchParser.cpp
+)
+
 # Set output directory to build root instead of build/tests
 set_target_properties(test_enrich_live PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}

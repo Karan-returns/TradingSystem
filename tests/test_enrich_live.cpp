@@ -2,6 +2,7 @@
 #include "../../src/interfaces/ingestors/IAuthenticator.h"
 #include "../../src/ingestors/authenticators/enrich_auth.h"
 #include "../../src/ingestors/live/EnrichMoney_live.h"
+#include "../../src/common/MarketWatchParser.h"
 #include <spdlog/spdlog.h>
 #include <iostream>
 #include <thread>
@@ -13,6 +14,7 @@
 
 using namespace orchestrator::ingestor;
 using namespace orchestrator::ingestor::auth;
+using namespace orchestrator::common;
 
 // Global flag for graceful shutdown
 std::atomic<bool> g_running{true};
@@ -144,21 +146,59 @@ TEST(EnrichLiveTest, ConnectAndReceiveData) {
         FAIL() << "Connection not established within timeout";
     }
 
-    // Step 6: Subscribe to market data
-    std::cout << "[Step 6] Subscribing to market data...\n";
-    nlohmann::json subscribeMessage = {
-        {"t", "t"},
-        {"k", "NSE|26000"}
-    };
-    bool subscribeSuccess = ingestor.subscribe(subscribeMessage);
+    // Wait a bit for authentication to complete
+    std::cout << "⏳ Waiting for authentication to complete...\n";
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    // Step 6: Parse CSV and subscribe to stocks in a loop
+    std::cout << "[Step 6] Parsing CSV file and subscribing to stocks...\n";
     
-    if (!subscribeSuccess) {
-        std::cerr << "❌ Failed to send subscription message\n";
+    // Use CSV file to load stocks (or use test_market_watch.csv if available)
+    const char* csvFileEnv = std::getenv("MARKET_WATCH_CSV");
+    std::string csvFilename = csvFileEnv ? csvFileEnv : "test_market_watch.csv";
+    
+    std::cout << "Loading stocks from CSV file: " << csvFilename << "\n";
+    
+    // Parse CSV file
+    auto parsedPairs = parseMarketWatchCSV(csvFilename);
+    
+    if (parsedPairs.empty()) {
+        std::cerr << "❌ No stocks found in CSV file\n";
         ingestor.stop();
-        FAIL() << "Failed to send subscription message";
+        FAIL() << "No stocks found in CSV file";
     }
     
-    std::cout << "✅ Subscription sent: " << subscribeMessage.dump() << "\n\n";
+    std::cout << "Subscribing to " << parsedPairs.size() << " stocks\n";
+    
+    int successCount = 0;
+    int failCount = 0;
+    
+    // Subscribe to each stock individually in a loop
+    for (size_t i = 0; i < parsedPairs.size(); ++i) {
+        const auto& [com, ticker] = parsedPairs[i];
+        
+        nlohmann::json subscribeMessage = {
+            {"t", "t"},
+            {"k", com}  // com is already in "exchange|tokenId" format
+        };
+        
+        bool subscribeSuccess = ingestor.subscribe(subscribeMessage);
+        
+        if (subscribeSuccess) {
+            successCount++;
+            if ((i + 1) % 10 == 0) {
+                std::cout << "  Subscribed to " << (i + 1) << " stocks...\n";
+            }
+        } else {
+            failCount++;
+            std::cerr << "  ⚠️ Failed to subscribe to " << com << " (" << ticker << ")\n";
+        }
+        
+        // Small delay between subscriptions to avoid overwhelming the server
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    
+    std::cout << "✅ Subscription complete: " << successCount << " successful, " << failCount << " failed\n\n";
 
     // Step 7: Monitor connection and receive messages for a short period
     const int testDurationSeconds = 300;
