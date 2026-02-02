@@ -83,3 +83,123 @@ nlohmann::json authenticateShoonyaUser(const std::string& uid,
 
 } // namespace orchestrator::oms::auth
 
+
+// ============================================================
+// Authentication Response:
+// ============================================================
+
+// {
+//   "access_type": [
+//     "WEB",
+//     "TT",
+//     "MOB",
+//     "API"
+//   ],
+//   "actid": "FN182960",
+//   "brkname": "FINV",
+//   "brnchid": "HO",
+//   "dmsg": "",
+//   "email": "karanbansal0809@gmail.com",
+//   "exarr": [
+//     "NSE",
+//     "NIPO",
+//     "BSE",
+//     "BSTAR"
+//   ],
+//   "exch_prd": [
+//     {
+//       "exch": "NSE",
+//       "prds": [
+//         "C",
+//         "I",
+//         "H",
+//         "B"
+//       ]
+//     },
+//     {
+//       "exch": "NIPO",
+//       "prds": [
+//         "C"
+//       ]
+//     },
+//     {
+//       "exch": "BSE",
+//       "prds": [
+//         "C",
+//         "I",
+//         "H",
+//         "B"
+//       ]
+//     },
+//     {
+//       "exch": "BSTAR",
+//       "prds": [
+//         "C"
+//       ]
+//     }
+//   ],
+//   "lastaccesstime": "1770049855",
+//   "lastpwdtime": "1770049764",
+//   "m_num": "6280070751",
+//   "mws": {},
+//   "orarr": [
+//     "MKT",
+//     "LMT",
+//     "SL-LMT",
+//     "SL-MKT"
+//   ],
+//   "prarr": [
+//     {
+//       "exch": [
+//         "NSE",
+//         "BSE",
+//         "NIPO",
+//         "BSTAR"
+//       ],
+//       "prd": "C",
+//       "s_prdt_ali": "CNC"
+//     },
+//     {
+//       "exch": [],
+//       "prd": "M",
+//       "s_prdt_ali": "NRML"
+//     },
+//     {
+//       "exch": [
+//         "NSE",
+//         "BSE"
+//       ],
+//       "prd": "I",
+//       "s_prdt_ali": "MIS"
+//     },
+//     {
+//       "exch": [
+//         "NSE",
+//         "BSE"
+//       ],
+//       "prd": "H",
+//       "s_prdt_ali": "CO"
+//     },
+//     {
+//       "exch": [
+//         "NSE",
+//         "BSE"
+//       ],
+//       "prd": "B",
+//       "s_prdt_ali": "BO"
+//     }
+//   ],
+//   "request_time": "22:00:55 02-02-2026",
+//   "stat": "Ok",
+//   "susertoken": "ecb81375be544fc67f549f090f033023067c8160d34a7a9a87ccb2de5638f1f9",
+//   "susertokenspl": "9bf219204989127f94e2e582d52716f56c74f8ef792d0b50ef3184adb374b514",
+//   "uid": "FN182960",
+//   "uname": "KARAN BANSAL",
+//   "values": []
+// }
+
+// ✅ Authentication successful!
+
+// Session Token: ecb81375be544fc67f54...
+// User ID: FN182960
+// Account ID: FN182960
