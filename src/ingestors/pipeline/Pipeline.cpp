@@ -1,10 +1,11 @@
 #include "Pipeline.h"
+#include "HistoricDataManager.h"
+#include "LiveDataManager.h"
+#include "CandleAggregator.h"
+#include "MarketDataStore.h"
 #include <algorithm>
-#include <iomanip>
-#include <sstream>
-#include <ctime>
-#include <fstream>
 #include <chrono>
+#include <cctype>
 
 namespace orchestrator::ingestor::pipeline {
 
@@ -14,13 +15,24 @@ Pipeline::Pipeline(
     std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator,
     std::shared_ptr<orchestrator::interfaces::storage::ICandleStorage> candleStorage,
     const std::vector<StockSymbol>& stocks
-) : historicIngestor_(std::move(historicIngestor)),
-    liveIngestor_(std::move(liveIngestor)),
-    authenticator_(std::move(authenticator)),
-    candleStorage_(std::move(candleStorage)),
+) : authenticator_(std::move(authenticator)),
     stocks_(stocks),
     running_(false),
     logger_(orchestrator::common::Logger::get("Pipeline")) {
+    
+    // Initialize managers
+    historicManager_ = std::make_unique<HistoricDataManager>(
+        std::move(historicIngestor),
+        candleStorage
+    );
+    
+    liveManager_ = std::make_unique<LiveDataManager>(
+        std::move(liveIngestor),
+        stocks_
+    );
+    
+    aggregator_ = std::make_unique<CandleAggregator>();
+    dataStore_ = std::make_unique<MarketDataStore>();
     
     // Print all stocks passed to constructor
     logger_->info("Pipeline constructor called with {} stocks:", stocks_.size());
@@ -36,10 +48,7 @@ Pipeline::Pipeline(
     std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator,
     std::shared_ptr<orchestrator::interfaces::storage::ICandleStorage> candleStorage,
     const std::string& csvFilename
-) : historicIngestor_(std::move(historicIngestor)),
-    liveIngestor_(std::move(liveIngestor)),
-    authenticator_(std::move(authenticator)),
-    candleStorage_(std::move(candleStorage)),
+) : authenticator_(std::move(authenticator)),
     running_(false),
     logger_(orchestrator::common::Logger::get("Pipeline")) {
     
@@ -80,6 +89,20 @@ Pipeline::Pipeline(
         });
     
     logger_->info("Loaded {} stocks from CSV file (sorted by ticker)", stocks_.size());
+    
+    // Initialize managers
+    historicManager_ = std::make_unique<HistoricDataManager>(
+        std::move(historicIngestor),
+        candleStorage
+    );
+    
+    liveManager_ = std::make_unique<LiveDataManager>(
+        std::move(liveIngestor),
+        stocks_
+    );
+    
+    aggregator_ = std::make_unique<CandleAggregator>();
+    dataStore_ = std::make_unique<MarketDataStore>();
 }
 
 Pipeline::~Pipeline() {
@@ -106,135 +129,26 @@ void Pipeline::run() {
         }
         logger_->info("Authentication successful");
 
-        // Step 2: Process historic data for each stock
+        // Step 2: Process historic data for each stock (delegated to HistoricDataManager)
         for (const auto& stock : stocks_) {
-            logger_->info("Processing historic data for {} ({}, tokenId: {})", 
-                         stock.ticker, stock.exchange, stock.tokenId);
-
-            // Process 1-minute candles
-            {
-                // Import existing 1-minute candles from storage
-                std::vector<orchestrator::common::Candle> existingCandles = 
-                    candleStorage_->import(stock.ticker);
-                spdlog::info("Existing candles: {}", existingCandles.size());
-                int64_t lastAvailableDate = getLastAvailableDate(existingCandles);
-                int64_t timeNow = getCurrentTime();
-
-                logger_->info("Last available date for {}: {} (current: {})", 
-                             stock.ticker, lastAvailableDate, timeNow);
-
-                // Fetch missing historic data if needed
-                if (lastAvailableDate < timeNow) {
-                    // If no previous data, fetch last 7 days
-                    int64_t startTimestamp = lastAvailableDate;
-                    if (startTimestamp == 0) {
-                        startTimestamp = timeNow - (7 * 24 * 60 * 60); // 7 days ago
-                    }
-                    
-                    std::string startDate = formatTimestamp(startTimestamp);
-                    std::string endDate = formatTimestamp(timeNow);
-
-                    logger_->info("Fetching historic 1min data from {} to {}", startDate, endDate);
-                    // Use "minute" interval with period "1" for 1-minute candles (matching test_enrich_historic format)
-                    std::vector<orchestrator::common::Candle> historicCandles = 
-                        historicIngestor_->fetch(stock.ticker, "minute", startDate, endDate, stock.exchange, "1");
-
-                    if (!historicCandles.empty()) {
-                        // Store new candles
-                        bool success = candleStorage_->mongopush(stock.ticker, historicCandles);
-                        if (success) {
-                            logger_->info("Stored {} new 1min candles for {}", 
-                                         historicCandles.size(), stock.ticker);
-                            // Merge with existing candles
-                            existingCandles.insert(existingCandles.end(), 
-                                                  historicCandles.begin(), 
-                                                  historicCandles.end());
-                        } else {
-                            logger_->error("Failed to store candles for {}", stock.ticker);
-                        }
-                    }
-                }
-
-                // Sort candles by timestamp
-                std::sort(existingCandles.begin(), existingCandles.end(),
-                         [](const orchestrator::common::Candle& a, 
-                            const orchestrator::common::Candle& b) {
-                             return a.DT < b.DT;
-                         });
-
-                // Store in memory
-                {
-                    std::lock_guard<std::mutex> lock(marketDataMutex_);
-                    marketData_1min_[stock.ticker] = std::move(existingCandles);
-                }
-            }
-
-            // Note: Only processing 1-minute candles for now
-            // 1-hour and 1-day candles can be computed from 1-minute candles if needed
+            logger_->info("Processing historic data for {}", stock.ticker);
+            auto candles = historicManager_->processStock(stock);
+            
+            // Store in memory
+            dataStore_->storeCandles(stock.ticker, "1min", candles);
+            
+            // Initialize aggregator with candles
+            aggregator_->aggregateFromMinuteCandles(stock.ticker, candles);
         }
 
-        // Step 3: Start live data streaming
-        logger_->info("Starting live data stream...");
-        
-        // Set up callback for live market data
-        liveIngestor_->setLiveMarketDataCallback(
-            [this](const json& marketData) {
-                liveDataQueue_.push(marketData);
-            }
-        );
-
-        // Extract auth token and user ID from auth JSON
-        // The auth response has structure: { "data": [{ "x_authorization": "...", "user_id": "..." }] }
-        std::string authToken;
-        std::string userId;
-        
-        if (authJson.contains("data") && authJson["data"].is_array() && !authJson["data"].empty()) {
-            const auto& dataArray = authJson["data"];
-            if (dataArray[0].is_object()) {
-                const auto& dataItem = dataArray[0];
-                if (dataItem.contains("x_authorization") && dataItem["x_authorization"].is_string()) {
-                    authToken = dataItem["x_authorization"].get<std::string>();
-                }
-                if (dataItem.contains("user_id") && dataItem["user_id"].is_string()) {
-                    userId = dataItem["user_id"].get<std::string>();
-                }
-            }
-        }
-
-        if (authToken.empty() || userId.empty()) {
-            logger_->error("Invalid auth JSON - missing x_authorization or user_id in data array");
-            logger_->error("Auth JSON structure: {}", authJson.dump(2));
+        // Step 3: Start live data streaming (delegated to LiveDataManager)
+        if (!liveManager_->start(authJson)) {
+            logger_->error("Failed to start live data manager");
             running_.store(false);
             return;
         }
 
-        // Connect and authenticate live ingestor
-        if (!liveIngestor_->connect(authToken, userId)) {
-            logger_->error("Failed to connect live ingestor");
-            running_.store(false);
-            return;
-        }
-
-        if (!liveIngestor_->authenticate(authJson)) {
-            logger_->error("Failed to authenticate live ingestor");
-            running_.store(false);
-            return;
-        }
-
-        // Subscribe to stocks
-        json subscribeJson = generateStockHash();
-        if (!liveIngestor_->subscribe(subscribeJson)) {
-            logger_->error("Failed to subscribe to live data");
-            running_.store(false);
-            return;
-        }
-
-        // Start live ingestor
-        liveIngestor_->start();
-        logger_->info("Live data stream started");
-
-        // Step 4: Start background threads
-        liveDataProcessorThread_ = std::thread(&Pipeline::processLiveDataQueue, this);
+        // Step 4: Start background thread for periodic updates
         timeUpdateThread_ = std::thread(&Pipeline::timeUpdateThread, this);
 
         logger_->info("Pipeline started successfully");
@@ -254,16 +168,12 @@ void Pipeline::stop() {
     logger_->info("Stopping pipeline...");
     running_.store(false);
 
-    // Stop live ingestor
-    if (liveIngestor_) {
-        liveIngestor_->stop();
+    // Stop live data manager
+    if (liveManager_) {
+        liveManager_->stop();
     }
 
     // Join threads
-    if (liveDataProcessorThread_.joinable()) {
-        liveDataProcessorThread_.join();
-    }
-
     if (timeUpdateThread_.joinable()) {
         timeUpdateThread_.join();
     }
@@ -275,76 +185,14 @@ std::vector<orchestrator::common::Candle> Pipeline::getMarketData(
     const std::string& symbol,
     const std::string& timeframe
 ) const {
-    std::lock_guard<std::mutex> lock(marketDataMutex_);
-
-    if (timeframe == "1min") {
-        auto it = marketData_1min_.find(symbol);
-        return (it != marketData_1min_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    } else if (timeframe == "1hour") {
-        auto it = marketData_1hour_.find(symbol);
-        return (it != marketData_1hour_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    } else if (timeframe == "1day") {
-        auto it = marketData_1day_.find(symbol);
-        return (it != marketData_1day_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    }
-
-    return {};
+    return dataStore_->getCandles(symbol, timeframe);
 }
 
 std::optional<orchestrator::common::Candle> Pipeline::getLiveCandle(
     const std::string& symbol,
     const std::string& timeframe
 ) const {
-    std::lock_guard<std::mutex> lock(liveCandleMutex_);
-
-    if (timeframe == "5min") {
-        auto it = liveCandle_5min_.find(symbol);
-        return (it != liveCandle_5min_.end()) ? std::make_optional(it->second) : std::nullopt;
-    } else if (timeframe == "15min") {
-        auto it = liveCandle_15min_.find(symbol);
-        return (it != liveCandle_15min_.end()) ? std::make_optional(it->second) : std::nullopt;
-    } else if (timeframe == "30min") {
-        auto it = liveCandle_30min_.find(symbol);
-        return (it != liveCandle_30min_.end()) ? std::make_optional(it->second) : std::nullopt;
-    } else if (timeframe == "4hour") {
-        auto it = liveCandle_4hour_.find(symbol);
-        return (it != liveCandle_4hour_.end()) ? std::make_optional(it->second) : std::nullopt;
-    }
-
-    return std::nullopt;
-}
-
-int64_t Pipeline::getLastAvailableDate(const std::vector<orchestrator::common::Candle>& candles) const {
-    if (candles.empty()) {
-        return 0;
-    }
-
-
-    // Get current time for validation
-    int64_t currentTime = getCurrentTime();
-    // Minimum valid timestamp: Jan 1, 2020 (1577836800 seconds)
-    // Maximum valid timestamp: current time + 1 day buffer
-    int64_t minValidTimestamp = 1577836800; // Jan 1, 2020
-    int64_t maxValidTimestamp = currentTime + (24 * 60 * 60); // 1 day in future
-
-    // Find maximum valid timestamp
-    int64_t maxTimestamp = 0;
-    for (const auto& candle : candles) {
-        // Only consider valid timestamps (reasonable date range)
-        if (candle.DT >= minValidTimestamp && candle.DT <= maxValidTimestamp) {
-            if (candle.DT > maxTimestamp) {
-                maxTimestamp = candle.DT;
-            }
-        }
-    }
-
-    // If no valid timestamps found, return 0
-    if (maxTimestamp == 0) {
-        logger_->warn("No valid timestamps found in {} candles, returning 0", candles.size());
-        return 0;
-    }
-
-    return maxTimestamp;
+    return aggregator_->getLiveCandle(symbol, timeframe);
 }
 
 int64_t Pipeline::getCurrentTime() const {
@@ -353,158 +201,157 @@ int64_t Pipeline::getCurrentTime() const {
     ).count();
 }
 
-std::string Pipeline::formatTimestamp(int64_t timestamp) const {
-    if (timestamp <= 0) {
-        timestamp = getCurrentTime();
-    }
-
-    std::time_t time = static_cast<std::time_t>(timestamp);
-    std::tm* tm = std::gmtime(&time);
-    
-    // Use ISO 8601 format: YYYY-MM-DDTHH:MM:SS.000Z
-    std::ostringstream oss;
-    oss << std::put_time(tm, "%Y-%m-%dT%H:%M:%S.000Z");
-    return oss.str();
-}
-
-json Pipeline::generateStockHash() const {
-    json subscribeJson = json::array();
+std::string Pipeline::findSymbolFromToken(const std::string& tokenId, const std::string& exchange) const {
+    // Normalize exchange to uppercase for comparison
+    std::string exchangeUpper = exchange;
+    std::transform(exchangeUpper.begin(), exchangeUpper.end(), exchangeUpper.begin(), ::toupper);
     
     for (const auto& stock : stocks_) {
-        json stockInfo = json::object();
-        stockInfo["symbol"] = stock.ticker;
-        stockInfo["exchange"] = stock.exchange;
-        stockInfo["tokenId"] = stock.tokenId;
-        subscribeJson.push_back(stockInfo);
-    }
-
-    return subscribeJson;
-}
-
-void Pipeline::updateLiveCandle(const json& marketData) {
-    try {
-        // Extract symbol and price data from JSON
-        // Adjust these keys based on your actual API response format
-        std::string symbol = marketData.value("symbol", "");
-        if (symbol.empty()) {
-            symbol = marketData.value("instrument", "");
-        }
-
-        if (symbol.empty()) {
-            logger_->warn("No symbol found in market data");
-            return;
-        }
-
-        float ltp = marketData.value("ltp", 0.0f);
-        if (ltp == 0.0f) {
-            ltp = marketData.value("last_price", 0.0f);
-        }
-
-        int64_t volume = marketData.value("volume", 0LL);
-        int64_t timestamp = marketData.value("timestamp", getCurrentTime());
-
-        // Update 1-minute candle in memory
-        {
-            std::lock_guard<std::mutex> lock(marketDataMutex_);
-            auto& candles = marketData_1min_[symbol];
-            
-            // Get current minute timestamp (rounded down)
-            int64_t currentMinute = (timestamp / 60) * 60;
-
-            // Find or create candle for current minute
-            auto it = std::find_if(candles.rbegin(), candles.rend(),
-                [currentMinute](const orchestrator::common::Candle& c) {
-                    return c.DT == currentMinute;
-                });
-
-            if (it != candles.rend()) {
-                // Update existing candle
-                it->Close = ltp;
-                it->High = std::max(it->High, ltp);
-                it->Low = std::min(it->Low, ltp);
-                it->Volume += volume;
-            } else {
-                // Create new candle
-                orchestrator::common::Candle newCandle{};
-                newCandle.DT = currentMinute;
-                newCandle.Open = ltp;
-                newCandle.High = ltp;
-                newCandle.Low = ltp;
-                newCandle.Close = ltp;
-                newCandle.Volume = volume;
-                candles.push_back(newCandle);
-            }
-        }
-
-        // Update computed timeframes
-        aggregateTimeframe(symbol, 5);
-        aggregateTimeframe(symbol, 15);
-        aggregateTimeframe(symbol, 30);
-        aggregateTimeframe(symbol, 240); // 4 hours
-
-    } catch (const std::exception& e) {
-        logger_->error("Error updating live candle: {}", e.what());
-    }
-}
-
-void Pipeline::aggregateTimeframe(const std::string& symbol, int timeframe) {
-    try {
-        std::lock_guard<std::mutex> dataLock(marketDataMutex_);
+        // Normalize stock exchange to uppercase for comparison
+        std::string stockExchangeUpper = stock.exchange;
+        std::transform(stockExchangeUpper.begin(), stockExchangeUpper.end(), stockExchangeUpper.begin(), ::toupper);
         
-        const auto& minCandles = marketData_1min_[symbol];
-        if (minCandles.empty()) {
+        if (stock.tokenId == tokenId && stockExchangeUpper == exchangeUpper) {
+            return stock.ticker;
+        }
+    }
+    
+    return "";
+}
+
+void Pipeline::processLiveUpdate(const json& marketData) {
+    try {
+        // Parse the actual JSON format:
+        // {
+        //   "c": "24825.45",    // close
+        //   "e": "nse",         // exchange
+        //   "ft": "1770029749", // timestamp
+        //   "h": "24942.95",    // high
+        //   "l": "24726.85",    // low
+        //   "lp": "24799.45",   // last price (LTP)
+        //   "o": "24796.50",    // open
+        //   "pc": "-0.10",      // price change
+        //   "t": "tf",          // type (tick feed)
+        //   "tk": "26000"       // token ID
+        // }
+        
+        // Extract token ID and exchange
+        std::string tokenId = marketData.value("tk", "");
+        std::string exchange = marketData.value("e", "");
+        
+        if (tokenId.empty() || exchange.empty()) {
+            logger_->warn("Missing tokenId or exchange in market data: {}", marketData.dump());
             return;
         }
-
-        // Get the most recent candles for aggregation
-        int64_t timeframeSeconds = timeframe * 60;
-        int64_t currentTime = getCurrentTime();
-        int64_t windowStart = ((currentTime / timeframeSeconds) * timeframeSeconds);
-
-        // Find candles in the current timeframe window
-        std::vector<orchestrator::common::Candle> windowCandles;
-        for (const auto& candle : minCandles) {
-            if (candle.DT >= windowStart && candle.DT < windowStart + timeframeSeconds) {
-                windowCandles.push_back(candle);
-            }
-        }
-
-        if (windowCandles.empty()) {
+        
+        // Find the ticker symbol from tokenId and exchange
+        std::string symbol = findSymbolFromToken(tokenId, exchange);
+        if (symbol.empty()) {
+            logger_->debug("Symbol not found for tokenId: {}, exchange: {}", tokenId, exchange);
             return;
         }
-
-        // Aggregate OHLCV
-        orchestrator::common::Candle aggregated{};
-        aggregated.DT = windowStart;
-        aggregated.Open = windowCandles.front().Open;
-        aggregated.Close = windowCandles.back().Close;
-        aggregated.High = windowCandles[0].High;
-        aggregated.Low = windowCandles[0].Low;
-        aggregated.Volume = windowCandles[0].Volume;
-
-        for (size_t i = 1; i < windowCandles.size(); ++i) {
-            aggregated.High = std::max(aggregated.High, windowCandles[i].High);
-            aggregated.Low = std::min(aggregated.Low, windowCandles[i].Low);
-            aggregated.Volume += windowCandles[i].Volume;
+        
+        // Extract OHLC data - values can be strings or numbers
+        float open = 0.0f;
+        float high = 0.0f;
+        float low = 0.0f;
+        float close = 0.0f;
+        float ltp = 0.0f;
+        
+        // Parse values - handle both string and number types
+        auto parseFloat = [](const json& j, float defaultVal = 0.0f) -> float {
+            if (j.is_string()) {
+                try {
+                    return std::stof(j.get<std::string>());
+                } catch (...) {
+                    return defaultVal;
+                }
+            } else if (j.is_number()) {
+                return j.get<float>();
+            }
+            return defaultVal;
+        };
+        
+        if (marketData.contains("o")) {
+            open = parseFloat(marketData["o"]);
         }
-
-        // Store in appropriate live candle map
-        {
-            std::lock_guard<std::mutex> liveLock(liveCandleMutex_);
-            
-            if (timeframe == 5) {
-                liveCandle_5min_[symbol] = aggregated;
-            } else if (timeframe == 15) {
-                liveCandle_15min_[symbol] = aggregated;
-            } else if (timeframe == 30) {
-                liveCandle_30min_[symbol] = aggregated;
-            } else if (timeframe == 240) {
-                liveCandle_4hour_[symbol] = aggregated;
+        if (marketData.contains("h")) {
+            high = parseFloat(marketData["h"]);
+        }
+        if (marketData.contains("l")) {
+            low = parseFloat(marketData["l"]);
+        }
+        if (marketData.contains("c")) {
+            close = parseFloat(marketData["c"]);
+        }
+        if (marketData.contains("lp")) {
+            ltp = parseFloat(marketData["lp"]);
+        }
+        
+        // If LTP is available, use it as the close price
+        if (ltp > 0.0f) {
+            close = ltp;
+        }
+        
+        // Print live LTP update
+        logger_->info("📊 Live LTP Update - Symbol: {}, Token: {}, Exchange: {}, LTP: {:.2f}, O: {:.2f}, H: {:.2f}, L: {:.2f}, C: {:.2f}",
+                     symbol, tokenId, exchange, ltp > 0.0f ? ltp : close, open, high, low, close);
+        
+        // Extract timestamp - ft field contains Unix timestamp
+        int64_t timestamp = getCurrentTime(); // Default to current time
+        if (marketData.contains("ft")) {
+            if (marketData["ft"].is_string()) {
+                try {
+                    timestamp = std::stoll(marketData["ft"].get<std::string>());
+                } catch (...) {
+                    timestamp = getCurrentTime();
+                }
+            } else if (marketData["ft"].is_number()) {
+                timestamp = marketData["ft"].get<int64_t>();
             }
         }
+        
+        // Get current minute timestamp (rounded down)
+        int64_t currentMinute = (timestamp / 60) * 60;
+
+        // Get existing candles for this symbol
+        auto candles = dataStore_->getCandles(symbol, "1min");
+        
+        // Find or create candle for current minute
+        auto it = std::find_if(candles.rbegin(), candles.rend(),
+            [currentMinute](const orchestrator::common::Candle& c) {
+                return c.DT == currentMinute;
+            });
+
+        orchestrator::common::Candle candle;
+        if (it != candles.rend()) {
+            // Update existing candle with new OHLC data
+            candle = *it;
+            // Update close with LTP
+            candle.Close = close;
+            // Update high/low if new values are more extreme
+            candle.High = std::max(candle.High, high > 0.0f ? high : close);
+            candle.Low = std::min(candle.Low, low > 0.0f ? low : close);
+            // Note: Volume is not provided in this format, so we keep existing volume
+        } else {
+            // Create new candle with OHLC data
+            candle.DT = currentMinute;
+            candle.Open = open > 0.0f ? open : close;
+            candle.High = high > 0.0f ? high : close;
+            candle.Low = low > 0.0f ? low : close;
+            candle.Close = close;
+            candle.Volume = 0; // Volume not available in this format
+        }
+
+        // Update in data store
+        dataStore_->updateCandle(symbol, "1min", candle);
+        
+        // Update aggregator (handles timeframe aggregation)
+        aggregator_->updateMinuteCandle(symbol, candle);
 
     } catch (const std::exception& e) {
-        logger_->error("Error aggregating timeframe {} for {}: {}", timeframe, symbol, e.what());
+        logger_->error("Error processing live update: {}", e.what());
+        logger_->debug("Market data JSON: {}", marketData.dump());
     }
 }
 
@@ -513,43 +360,17 @@ void Pipeline::timeUpdateThread() {
 
     while (running_.load()) {
         try {
-            // Wait for 1 second or until stopped
-            std::this_thread::sleep_for(std::chrono::seconds(1));
+            // Process all available live updates immediately (non-blocking)
+            // Use a small timeout to avoid busy waiting but process quickly
+            while (auto update = liveManager_->getNextUpdate(std::chrono::milliseconds(10))) {
+                processLiveUpdate(update.value());
+            }
+
+            // Small sleep to prevent CPU spinning when queue is empty
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
             if (!running_.load()) {
                 break;
-            }
-
-            // Periodically finalize completed candles and store them
-            // This could be done every minute or based on some other schedule
-            int64_t currentTime = getCurrentTime();
-            static int64_t lastUpdate = 0;
-
-            // Update every minute
-            if (currentTime - lastUpdate >= 60) {
-                lastUpdate = currentTime;
-
-                std::lock_guard<std::mutex> lock(marketDataMutex_);
-                
-                for (const auto& [symbol, candles] : marketData_1min_) {
-                    // Find candles that are complete (older than current minute)
-                    int64_t currentMinute = (currentTime / 60) * 60;
-                    
-                    std::vector<orchestrator::common::Candle> completedCandles;
-                    for (const auto& candle : candles) {
-                        if (candle.DT < currentMinute - 60) { // At least 1 minute old
-                            completedCandles.push_back(candle);
-                        }
-                    }
-
-                    // Store completed candles if any
-                    if (!completedCandles.empty()) {
-                        // Note: This might cause duplicates if not handled carefully
-                        // In production, you'd want to track which candles have been stored
-                        logger_->debug("Found {} completed candles for {}", 
-                                      completedCandles.size(), symbol);
-                    }
-                }
             }
 
         } catch (const std::exception& e) {
@@ -558,27 +379,6 @@ void Pipeline::timeUpdateThread() {
     }
 
     logger_->info("Time update thread stopped");
-}
-
-void Pipeline::processLiveDataQueue() {
-    logger_->info("Live data processor thread started");
-
-    while (running_.load()) {
-        try {
-            // Try to pop with timeout (100ms) to avoid busy waiting
-            auto marketData = liveDataQueue_.popWithTimeout(std::chrono::milliseconds(100));
-
-            if (marketData.has_value()) {
-                updateLiveCandle(marketData.value());
-            }
-            // If timeout, loop continues and checks running_ flag
-
-        } catch (const std::exception& e) {
-            logger_->error("Exception in live data processor thread: {}", e.what());
-        }
-    }
-
-    logger_->info("Live data processor thread stopped");
 }
 
 } // namespace orchestrator::ingestor::pipeline

@@ -5,6 +5,7 @@
 #include "../../src/ingestors/authenticators/enrich_auth.h"
 #include "../../src/ingestors/storage/CandleStorage.h"
 #include "../../src/storage/Mongo.h"
+#include "../../src/common/MarketWatchParser.h"
 #include <spdlog/spdlog.h>
 #include <iostream>
 #include <thread>
@@ -13,6 +14,8 @@
 #include <atomic>
 #include <cstdlib>
 #include <memory>
+#include <nlohmann/json.hpp>
+#include <algorithm>
 
 using namespace orchestrator::ingestor::pipeline;
 using namespace orchestrator::ingestor::historic;
@@ -20,6 +23,7 @@ using namespace orchestrator::ingestor;
 using namespace orchestrator::ingestor::auth;
 using namespace orchestrator::ingestor::storage;
 using namespace orchestrator::storage;
+using namespace orchestrator::common;
 using namespace networking;
 
 // Global flag for graceful shutdown
@@ -100,8 +104,8 @@ TEST(PipelineTest, RunPipeline) {
         );
         std::cout << "✅ Live ingestor created\n\n";
 
-        // Step 5: Create Pipeline using CSV file
-        std::cout << "[Step 5] Creating pipeline from CSV file...\n";
+        // Step 5: Parse CSV file and create stock vector (limit to 5 stocks for testing)
+        std::cout << "[Step 5] Parsing CSV file and creating stock vector (limited to 5 stocks)...\n";
         
         // Use CSV file to load stocks (or use test_market_watch.csv if available)
         const char* csvFileEnv = std::getenv("MARKET_WATCH_CSV");
@@ -109,14 +113,57 @@ TEST(PipelineTest, RunPipeline) {
         
         std::cout << "Loading stocks from CSV file: " << csvFilename << "\n";
         
+        // Parse CSV file
+        auto parsedPairs = parseMarketWatchCSV(csvFilename);
+        
+        if (parsedPairs.empty()) {
+            std::cerr << "❌ No stocks found in CSV file\n";
+            FAIL() << "No stocks found in CSV file";
+        }
+        
+        // Convert (exchange|tokenId, ticker) pairs to StockSymbol structs
+        std::vector<Pipeline::StockSymbol> stocks;
+        for (const auto& [com, ticker] : parsedPairs) {
+            // Extract exchange and tokenId from "exchange|tokenId" format
+            size_t pipePos = com.find('|');
+            if (pipePos != std::string::npos) {
+                std::string exchange = com.substr(0, pipePos);
+                std::string tokenId = com.substr(pipePos + 1);
+                stocks.emplace_back(exchange, tokenId, ticker);
+            } else {
+                std::cerr << "⚠️ Invalid format in CSV: expected 'exchange|tokenId', got: " << com << "\n";
+            }
+        }
+        
+        // Sort stocks by ticker for consistent processing order
+        std::sort(stocks.begin(), stocks.end(), 
+            [](const Pipeline::StockSymbol& a, const Pipeline::StockSymbol& b) {
+                return a.ticker < b.ticker;
+            });
+        
+        // Limit to 5 stocks for testing
+        if (stocks.size() > 5) {
+            stocks.resize(5);
+            std::cout << "⚠️ Limited to first 5 stocks for testing\n";
+        }
+        
+        std::cout << "✅ Loaded " << stocks.size() << " stocks from CSV file:\n";
+        for (size_t i = 0; i < stocks.size(); ++i) {
+            std::cout << "  [" << (i+1) << "] " << stocks[i].exchange << "|" << stocks[i].tokenId 
+                      << " -> " << stocks[i].ticker << "\n";
+        }
+        std::cout << "\n";
+        
+        // Step 5.5: Create Pipeline with stock vector
+        std::cout << "[Step 5.5] Creating pipeline with stock vector...\n";
         Pipeline pipeline(
             historicIngestor,
             liveIngestor,
             authenticator,
             candleStorage,
-            csvFilename
+            stocks
         );
-        std::cout << "✅ Pipeline created from CSV file\n\n";
+        std::cout << "✅ Pipeline created with " << stocks.size() << " stocks\n\n";
 
         // Step 6: Run the pipeline
         std::cout << "[Step 6] Running pipeline...\n";
@@ -145,6 +192,24 @@ TEST(PipelineTest, RunPipeline) {
         }
 
         std::cout << "✅ Pipeline is running!\n";
+        
+        // Wait a bit more for live ingestor connection to be established
+        std::this_thread::sleep_for(std::chrono::seconds(3));
+        
+        // Send subscription for NSE|26000
+        std::cout << "[Step 6.5] Sending subscription for NSE|26000...\n";
+        nlohmann::json subscribeMessage = {
+            {"t", "t"},
+            {"k", "NSE|26000"}
+        };
+        bool subscribeSuccess = liveIngestor->subscribe(subscribeMessage);
+        
+        if (!subscribeSuccess) {
+            std::cerr << "⚠️ Failed to send subscription message (connection may not be ready yet)\n";
+        } else {
+            std::cout << "✅ Subscription sent: " << subscribeMessage.dump() << "\n";
+        }
+        
         std::cout << "Monitoring for 30 seconds...\n\n";
 
         // Monitor for 30 seconds

@@ -1,5 +1,9 @@
 add_library(pipeline
     Pipeline.cpp
+    HistoricDataManager.cpp
+    LiveDataManager.cpp
+    CandleAggregator.cpp
+    MarketDataStore.cpp
     ${CMAKE_SOURCE_DIR}/src/common/MarketWatchParser.cpp
 )
 

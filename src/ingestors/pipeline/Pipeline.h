@@ -2,23 +2,26 @@
 
 #include <string>
 #include <vector>
-#include <unordered_map>
 #include <memory>
 #include <thread>
 #include <atomic>
-#include <mutex>
-#include <chrono>
-#include <functional>
 #include <optional>
 #include <nlohmann/json.hpp>
 #include "../../common/Candle.h"
 #include "../../common/Logger.h"
-#include "../../common/QueueManager.h"
 #include "../../common/MarketWatchParser.h"
 #include "../../interfaces/ingestors/IHistoricIngestor.h"
 #include "../../interfaces/ingestors/ILiveIngestor.h"
 #include "../../interfaces/ingestors/IAuthenticator.h"
 #include "../../interfaces/storage/ICandleStorage.h"
+#include "HistoricDataManager.h"  // For StockSymbol
+
+// Forward declarations
+namespace orchestrator::ingestor::pipeline {
+    class LiveDataManager;
+    class CandleAggregator;
+    class MarketDataStore;
+}
 
 namespace orchestrator::ingestor::pipeline {
 
@@ -39,16 +42,9 @@ class Pipeline {
 public:
     /**
      * Stock symbol information structure.
+     * Defined in the pipeline namespace (same as HistoricDataManager::StockSymbol).
      */
-    struct StockSymbol {
-        std::string exchange;  // Exchange name (e.g., "NSE", "BSE")
-        std::string tokenId;   // Token ID from the exchange
-        std::string ticker;    // Stock ticker/symbol (preserved exactly as from CSV, e.g., "RELIANCE", "RELIANCE.NSE", "TCS")
-        
-        StockSymbol() = default;
-        StockSymbol(const std::string& exch, const std::string& token, const std::string& tick)
-            : exchange(exch), tokenId(token), ticker(tick) {}
-    };
+    using StockSymbol = orchestrator::ingestor::pipeline::StockSymbol;
 
     /**
      * Constructor with explicit stock list
@@ -148,96 +144,45 @@ public:
 
 private:
     /**
-     * Get the last available timestamp from a vector of candles.
-     * 
-     * @param candles Vector of candles (assumed sorted by timestamp)
-     * @return Last timestamp in seconds, or 0 if empty
-     */
-    int64_t getLastAvailableDate(const std::vector<orchestrator::common::Candle>& candles) const;
-
-    /**
-     * Get current timestamp in seconds since epoch.
-     * 
-     * @return Current timestamp
-     */
-    int64_t getCurrentTime() const;
-
-    /**
-     * Format timestamp as string for API calls.
-     * 
-     * @param timestamp Timestamp in seconds
-     * @return Formatted date string
-     */
-    std::string formatTimestamp(int64_t timestamp) const;
-
-    /**
-     * Generate stock hash for subscription.
-     * Creates a JSON string with stock symbols for live data subscription.
-     * 
-     * @return JSON string for subscription
-     */
-    json generateStockHash() const;
-
-    /**
-     * Process live market data update.
-     * Updates live candles and triggers timeframe aggregation.
-     * 
-     * @param marketData JSON containing live market data (LTP, volume, etc.)
-     */
-    void updateLiveCandle(const json& marketData);
-
-    /**
-     * Aggregate 1-minute candles into higher timeframes.
-     * Computes OHLCV for aggregated candles.
-     * 
-     * @param symbol Stock symbol
-     * @param timeframe Target timeframe in minutes (5, 15, 30, 240)
-     */
-    void aggregateTimeframe(const std::string& symbol, int timeframe);
-
-    /**
      * Background thread function for periodic updates.
-     * Periodically finalizes and stores completed candles.
+     * Processes live data updates and handles periodic tasks.
      */
     void timeUpdateThread();
 
     /**
-     * Process queued live data updates.
-     * Consumes from the queue and updates candles.
+     * Process live market data update.
+     * Extracts data from JSON and updates candles via aggregator.
+     * 
+     * @param marketData JSON containing live market data (LTP, volume, etc.)
      */
-    void processLiveDataQueue();
+    void processLiveUpdate(const json& marketData);
+
+    /**
+     * Get current timestamp in seconds since epoch.
+     */
+    int64_t getCurrentTime() const;
+
+    /**
+     * Find ticker symbol from tokenId and exchange.
+     * @param tokenId Token ID from the market data
+     * @param exchange Exchange name (e.g., "nse", "bse")
+     * @return Ticker symbol if found, empty string otherwise
+     */
+    std::string findSymbolFromToken(const std::string& tokenId, const std::string& exchange) const;
+
+    // Components
+    std::unique_ptr<HistoricDataManager> historicManager_;
+    std::unique_ptr<LiveDataManager> liveManager_;
+    std::unique_ptr<CandleAggregator> aggregator_;
+    std::unique_ptr<MarketDataStore> dataStore_;
 
     // Dependencies
-    std::shared_ptr<orchestrator::interfaces::ingestor::IHistoricIngestor> historicIngestor_;
-    std::shared_ptr<orchestrator::interfaces::ingestor::ILiveIngestor> liveIngestor_;
     std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator_;
-    std::shared_ptr<orchestrator::interfaces::storage::ICandleStorage> candleStorage_;
-
-    // Stock symbols to process
     std::vector<StockSymbol> stocks_;
-
-    // Market data storage - directly fetched from API
-    // Key: stock symbol, Value: vector of candles
-    mutable std::mutex marketDataMutex_;
-    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>> marketData_1min_;
-    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>> marketData_1hour_;
-    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>> marketData_1day_;
-
-    // Live candles for computed timeframes
-    // Key: stock symbol, Value: current live candle
-    mutable std::mutex liveCandleMutex_;
-    std::unordered_map<std::string, orchestrator::common::Candle> liveCandle_5min_;
-    std::unordered_map<std::string, orchestrator::common::Candle> liveCandle_15min_;
-    std::unordered_map<std::string, orchestrator::common::Candle> liveCandle_30min_;
-    std::unordered_map<std::string, orchestrator::common::Candle> liveCandle_4hour_;
-
-    // Live data queue
-    orchestrator::common::QueueManager<json> liveDataQueue_;
 
     // Thread management
     std::atomic<bool> running_;
     std::thread timeUpdateThread_;
-    std::thread liveDataProcessorThread_;
 
     // Logger
     std::shared_ptr<spdlog::logger> logger_;
