@@ -144,7 +144,23 @@ TEST(EnrichLiveTest, ConnectAndReceiveData) {
         FAIL() << "Connection not established within timeout";
     }
 
-    // Step 6: Monitor connection and receive messages for a short period
+    // Step 6: Subscribe to market data
+    std::cout << "[Step 6] Subscribing to market data...\n";
+    nlohmann::json subscribeMessage = {
+        {"t", "t"},
+        {"k", "NSE|26000"}
+    };
+    bool subscribeSuccess = ingestor.subscribe(subscribeMessage);
+    
+    if (!subscribeSuccess) {
+        std::cerr << "❌ Failed to send subscription message\n";
+        ingestor.stop();
+        FAIL() << "Failed to send subscription message";
+    }
+    
+    std::cout << "✅ Subscription sent: " << subscribeMessage.dump() << "\n\n";
+
+    // Step 7: Monitor connection and receive messages for a short period
     const int testDurationSeconds = 300;
     std::cout << "\n✅ Connection successful! Monitoring connection for " << testDurationSeconds << " seconds...\n";
     std::cout << "Waiting to receive live market data...\n\n";
@@ -165,7 +181,7 @@ TEST(EnrichLiveTest, ConnectAndReceiveData) {
         }
     }
 
-    // Step 7: Cleanup
+    // Step 8: Cleanup
     std::cout << "\n[Cleanup] Stopping ingestor...\n";
     ingestor.stop();
 
