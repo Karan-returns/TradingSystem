@@ -109,12 +109,12 @@ set_target_properties(test_mongo PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
-# Test executable for pipeline
-add_executable(test_pipeline
-    test_pipeline.cpp
+# Test executable for market orchestrator
+add_executable(test_market_orchestrator
+    test_market_orchestrator.cpp
 )
 
-target_include_directories(test_pipeline PRIVATE
+target_include_directories(test_market_orchestrator PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/tests
 )
@@ -122,7 +122,7 @@ target_include_directories(test_pipeline PRIVATE
 find_package(mongocxx CONFIG REQUIRED)
 find_package(bsoncxx CONFIG REQUIRED)
 
-target_link_libraries(test_pipeline PRIVATE
+target_link_libraries(test_market_orchestrator PRIVATE
     pipeline
     enrich_historic
     enrich_live
@@ -139,7 +139,7 @@ target_link_libraries(test_pipeline PRIVATE
 )
 
 # Set output directory to build root instead of build/tests
-set_target_properties(test_pipeline PROPERTIES
+set_target_properties(test_market_orchestrator PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
@@ -217,34 +217,12 @@ set_target_properties(test_shoonya_marketwatch PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
-# Test executable for shoonya_place_order
-add_executable(test_shoonya_place_order
-    test_shoonya_place_order.cpp
-)
-
-target_include_directories(test_shoonya_place_order PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/tests
-)
-
-target_link_libraries(test_shoonya_place_order PRIVATE
-    shoonya_orders
-    networking
-    nlohmann_json::nlohmann_json
-    spdlog::spdlog
-)
-
-# Set output directory to build root instead of build/tests
-set_target_properties(test_shoonya_place_order PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
 # Enable testing
 enable_testing()
 add_test(NAME EnrichAuthTest COMMAND test_enrich_auth)
 add_test(NAME EnrichHistoricTest COMMAND test_enrich_historic)
 add_test(NAME EnrichLiveTest COMMAND test_enrich_live)
 add_test(NAME MongoTest COMMAND test_mongo)
-add_test(NAME PipelineTest COMMAND test_pipeline)
+add_test(NAME MarketOrchestratorTest COMMAND test_market_orchestrator)
 add_test(NAME MarketWatchTest COMMAND test_marketwatch)
 

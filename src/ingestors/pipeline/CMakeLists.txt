@@ -18,6 +18,8 @@ find_package(nlohmann_json REQUIRED)
 target_link_libraries(pipeline PUBLIC
     nlohmann_json::nlohmann_json
     spdlog::spdlog
+    storage
+    candle_storage
 )
 
 # Pipeline depends on interfaces (header-only) and other ingestors

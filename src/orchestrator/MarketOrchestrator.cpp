@@ -1,5 +1,14 @@
 #include "MarketOrchestrator.h"
-#include <algorithm>
+#include "../ingestors/pipeline/Pipeline.h"
+#include "../ingestors/authenticators/enrich_auth.h"
+#include "../ingestors/historic/EnrichMoney_historic.h"
+#include "../ingestors/live/EnrichMoney_live.h"
+#include "../ingestors/storage/CandleStorage.h"
+#include "../storage/Mongo.h"
+#include "../common/Logger.h"
+#include <cstdlib>
+#include <chrono>
+#include <thread>
 
 namespace orchestrator {
 
@@ -8,103 +17,146 @@ MarketOrchestrator& MarketOrchestrator::getInstance() {
     return instance;
 }
 
-void MarketOrchestrator::storeCandles(const std::string& symbol, 
-                                     const std::string& timeframe,
-                                     const std::vector<orchestrator::common::Candle>& candles) {
-    std::lock_guard<std::mutex> lock(dataMutex_);
+bool MarketOrchestrator::runEnrichMoneyPipeline(
+    const std::string& csvFilename,
+    const std::string& mobile,
+    const std::string& partnerCode,
+    const std::string& partnerChannel,
+    const std::string& apiKey,
+    const std::string& mongoUri,
+    const std::string& mongoDbName,
+    const std::string& mongoCollectionName
+) {
+    auto logger = orchestrator::common::Logger::get("MarketOrchestrator");
     
-    if (timeframe == "1min") {
-        data_1min_[symbol] = candles;
-    } else if (timeframe == "1hour") {
-        data_1hour_[symbol] = candles;
-    } else if (timeframe == "1day") {
-        data_1day_[symbol] = candles;
-    } else if (timeframe == "5min") {
-        data_5min_[symbol] = candles;
-    } else if (timeframe == "15min") {
-        data_15min_[symbol] = candles;
-    } else if (timeframe == "30min") {
-        data_30min_[symbol] = candles;
-    } else if (timeframe == "4hour") {
-        data_4hour_[symbol] = candles;
+    // Stop existing pipeline if running
+    if (pipeline_) {
+        logger->warn("Stopping existing pipeline before starting new one");
+        stopPipeline();
+    }
+
+    try {
+        // Read configuration from environment variables or use provided/default values
+        const char* mobileEnv = std::getenv("ENRICH_MOBILE");
+        const char* partnerCodeEnv = std::getenv("ENRICH_PARTNER_CODE");
+        const char* partnerChannelEnv = std::getenv("ENRICH_PARTNER_CHANNEL");
+        const char* apiKeyEnv = std::getenv("ENRICH_API_KEY");
+        const char* mongoUriEnv = std::getenv("MONGODB_URI");
+        const char* csvFileEnv = std::getenv("MARKET_WATCH_CSV");
+
+        const std::string finalMobile = !mobile.empty() ? mobile : (mobileEnv ? mobileEnv : "8235806738");
+        const std::string finalPartnerCode = !partnerCode.empty() ? partnerCode : (partnerCodeEnv ? partnerCodeEnv : "OPTIONBASE");
+        const std::string finalPartnerChannel = !partnerChannel.empty() ? partnerChannel : (partnerChannelEnv ? partnerChannelEnv : "GUESTWEB");
+        const std::string finalApiKey = !apiKey.empty() ? apiKey : (apiKeyEnv ? apiKeyEnv : "7eb664aa35ce463cbdf7b7087ab75b89");
+        const std::string finalMongoUri = !mongoUri.empty() ? mongoUri : (mongoUriEnv ? mongoUriEnv : "mongodb://localhost:27017");
+        const std::string finalCsvFilename = !csvFilename.empty() ? csvFilename : (csvFileEnv ? csvFileEnv : "test_market_watch.csv");
+
+        logger->info("Starting EnrichMoney pipeline with configuration:");
+        logger->info("  CSV File: {}", finalCsvFilename);
+        logger->info("  Mobile: {}", finalMobile);
+        logger->info("  Partner Code: {}", finalPartnerCode);
+        logger->info("  MongoDB URI: {}", finalMongoUri);
+
+        // Step 1: Authenticate
+        logger->info("Authenticating...");
+        auto authenticator = std::make_shared<orchestrator::ingestor::auth::AuthEnrichMoney>(
+            finalMobile, finalPartnerCode, finalPartnerChannel, finalApiKey
+        );
+        nlohmann::json authJson = authenticator->authenticate();
+        
+        if (authJson.empty()) {
+            logger->error("Authentication failed: empty response");
+            return false;
+        }
+        logger->info("Authentication successful");
+
+        // Step 2: Create MongoDB and CandleStorage
+        logger->info("Setting up storage...");
+        auto mongo = std::make_shared<orchestrator::storage::Mongo>(finalMongoUri, mongoDbName);
+        auto candleStorage = std::make_shared<orchestrator::ingestor::storage::CandleStorage>(mongo, mongoCollectionName);
+        logger->info("Storage setup complete");
+
+        // Step 3: Create Historic Ingestor
+        logger->info("Creating historic ingestor...");
+        auto historicIngestor = std::make_shared<orchestrator::ingestor::historic::EnrichMoneyHistoric>(authJson);
+        logger->info("Historic ingestor created");
+
+        // Step 4: Create Live Ingestor
+        logger->info("Creating live ingestor...");
+        const std::string host = "orca-cs-streaming.enrichmoney.in";
+        const std::string port = "8181";
+        const std::string path = "/wscs";
+
+        networking::ReconnectConfig reconnectConfig;
+        reconnectConfig.enabled = true;
+        reconnectConfig.initialDelay = std::chrono::milliseconds(2000);
+        reconnectConfig.backoffMultiplier = 1.5;
+        reconnectConfig.maxDelay = std::chrono::milliseconds(30000);
+        reconnectConfig.maxAttempts = 0;
+        
+        // Heartbeat configuration - EnrichMoney expects JSON heartbeat messages
+        reconnectConfig.heartbeatEnabled = true;
+        reconnectConfig.heartbeatInterval = std::chrono::milliseconds(30000);  // 30 seconds
+        reconnectConfig.heartbeatMessage = R"({"t":"h"})";  // Application-level heartbeat
+
+        nlohmann::json initialAuthHeaders = nlohmann::json::object();
+        auto liveIngestor = std::make_shared<orchestrator::ingestor::EnrichMoneyIngestor>(
+            host, port, path, initialAuthHeaders, reconnectConfig
+        );
+        logger->info("Live ingestor created");
+
+        // Step 5: Create Pipeline with CSV file
+        logger->info("Creating pipeline from CSV file: {}", finalCsvFilename);
+        pipeline_ = std::make_unique<orchestrator::ingestor::pipeline::Pipeline>(
+            historicIngestor,
+            liveIngestor,
+            authenticator,
+            candleStorage,
+            finalCsvFilename,
+            getData1min(),
+            getData1hour(),
+            getData1day(),
+            getData5min(),
+            getData15min(),
+            getData30min(),
+            getData4hour(),
+            getDataMutex()
+        );
+        logger->info("Pipeline created");
+
+        // Step 6: Run the pipeline
+        logger->info("Running pipeline...");
+        pipeline_->run();
+        
+        // Wait a bit to check if pipeline started successfully
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        
+        if (!pipeline_->isRunning()) {
+            logger->error("Pipeline failed to start");
+            pipeline_.reset();
+            return false;
+        }
+
+        logger->info("Pipeline started successfully");
+        return true;
+
+    } catch (const std::exception& e) {
+        logger->error("Exception in runEnrichMoneyPipeline: {}", e.what());
+        pipeline_.reset();
+        return false;
     }
 }
 
-std::vector<orchestrator::common::Candle> MarketOrchestrator::getCandles(
-    const std::string& symbol,
-    const std::string& timeframe
-) const {
-    std::lock_guard<std::mutex> lock(dataMutex_);
+void MarketOrchestrator::stopPipeline() {
+    auto logger = orchestrator::common::Logger::get("MarketOrchestrator");
     
-    if (timeframe == "1min") {
-        auto it = data_1min_.find(symbol);
-        return (it != data_1min_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    } else if (timeframe == "1hour") {
-        auto it = data_1hour_.find(symbol);
-        return (it != data_1hour_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    } else if (timeframe == "1day") {
-        auto it = data_1day_.find(symbol);
-        return (it != data_1day_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    } else if (timeframe == "5min") {
-        auto it = data_5min_.find(symbol);
-        return (it != data_5min_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    } else if (timeframe == "15min") {
-        auto it = data_15min_.find(symbol);
-        return (it != data_15min_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    } else if (timeframe == "30min") {
-        auto it = data_30min_.find(symbol);
-        return (it != data_30min_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    } else if (timeframe == "4hour") {
-        auto it = data_4hour_.find(symbol);
-        return (it != data_4hour_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
-    }
-    
-    return {};
-}
-
-void MarketOrchestrator::updateCandle(const std::string& symbol,
-                                     const std::string& timeframe,
-                                     const orchestrator::common::Candle& candle) {
-    std::lock_guard<std::mutex> lock(dataMutex_);
-    
-    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>* targetMap = nullptr;
-    
-    if (timeframe == "1min") {
-        targetMap = &data_1min_;
-    } else if (timeframe == "1hour") {
-        targetMap = &data_1hour_;
-    } else if (timeframe == "1day") {
-        targetMap = &data_1day_;
-    } else if (timeframe == "5min") {
-        targetMap = &data_5min_;
-    } else if (timeframe == "15min") {
-        targetMap = &data_15min_;
-    } else if (timeframe == "30min") {
-        targetMap = &data_30min_;
-    } else if (timeframe == "4hour") {
-        targetMap = &data_4hour_;
+    if (pipeline_) {
+        logger->info("Stopping pipeline...");
+        pipeline_->stop();
+        pipeline_.reset();
+        logger->info("Pipeline stopped");
     } else {
-        return; // Unknown timeframe
-    }
-    
-    auto& candles = (*targetMap)[symbol];
-    
-    // Find existing candle with same timestamp
-    auto it = std::find_if(candles.begin(), candles.end(),
-        [&candle](const orchestrator::common::Candle& c) {
-            return c.DT == candle.DT;
-        });
-    
-    if (it != candles.end()) {
-        // Update existing candle
-        *it = candle;
-    } else {
-        // Add new candle and keep sorted
-        candles.push_back(candle);
-        std::sort(candles.begin(), candles.end(),
-            [](const orchestrator::common::Candle& a, const orchestrator::common::Candle& b) {
-                return a.DT < b.DT;
-            });
+        logger->warn("No pipeline to stop");
     }
 }
 

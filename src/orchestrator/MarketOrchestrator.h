@@ -7,11 +7,19 @@
 #include <memory>
 #include "../common/Candle.h"
 
+// Forward declarations
+namespace orchestrator::ingestor::pipeline {
+    class Pipeline;
+}
+
 namespace orchestrator {
 
 /**
- * Central storage for all market data across all timeframes.
- * Thread-safe in-memory storage for candles.
+ * Central data holder for all market data across all timeframes.
+ * Provides thread-safe access to in-memory candle storage.
+ * 
+ * Note: Candle operations (store, get, update) are handled by Pipeline class.
+ * This class only provides access to the underlying data maps.
  * 
  * Manages data for timeframes:
  * - Historic: 1min, 1hour, 1day
@@ -25,31 +33,34 @@ public:
     static MarketOrchestrator& getInstance();
 
     /**
-     * Store candles for a symbol and timeframe.
-     * Thread-safe.
+     * Run EnrichMoney pipeline with configuration from environment variables or provided parameters.
+     * Creates all necessary components (authenticator, ingestors, storage) and runs the pipeline.
+     * 
+     * @param csvFilename Path to MarketWatch CSV file (defaults to "test_market_watch.csv" or MARKET_WATCH_CSV env var)
+     * @param mobile Mobile number (defaults to ENRICH_MOBILE env var or test default)
+     * @param partnerCode Partner code (defaults to ENRICH_PARTNER_CODE env var or test default)
+     * @param partnerChannel Partner channel (defaults to ENRICH_PARTNER_CHANNEL env var or test default)
+     * @param apiKey API key (defaults to ENRICH_API_KEY env var or test default)
+     * @param mongoUri MongoDB URI (defaults to MONGODB_URI env var or "mongodb://localhost:27017")
+     * @param mongoDbName MongoDB database name (defaults to "trading_terminal")
+     * @param mongoCollectionName MongoDB collection name (defaults to "candles")
+     * @return true if pipeline was started successfully, false otherwise
      */
-    void storeCandles(const std::string& symbol, 
-                     const std::string& timeframe,
-                     const std::vector<orchestrator::common::Candle>& candles);
+    bool runEnrichMoneyPipeline(
+        const std::string& csvFilename = "",
+        const std::string& mobile = "",
+        const std::string& partnerCode = "",
+        const std::string& partnerChannel = "",
+        const std::string& apiKey = "",
+        const std::string& mongoUri = "",
+        const std::string& mongoDbName = "trading_terminal",
+        const std::string& mongoCollectionName = "candles"
+    );
 
     /**
-     * Get candles for a symbol and timeframe.
-     * Thread-safe.
-     * Returns empty vector if not found.
+     * Stop the running pipeline if one exists.
      */
-    std::vector<orchestrator::common::Candle> getCandles(
-        const std::string& symbol,
-        const std::string& timeframe
-    ) const;
-
-    /**
-     * Update or add a single candle (for live updates).
-     * Thread-safe.
-     * If candle with same timestamp exists, it's updated; otherwise added.
-     */
-    void updateCandle(const std::string& symbol,
-                     const std::string& timeframe,
-                     const orchestrator::common::Candle& candle);
+    void stopPipeline();
 
     /**
      * Get references to the data maps for Pipeline construction.
@@ -84,6 +95,9 @@ private:
     std::unordered_map<std::string, std::vector<orchestrator::common::Candle>> data_15min_;
     std::unordered_map<std::string, std::vector<orchestrator::common::Candle>> data_30min_;
     std::unordered_map<std::string, std::vector<orchestrator::common::Candle>> data_4hour_;
+
+    // Pipeline instance (managed by MarketOrchestrator)
+    std::unique_ptr<orchestrator::ingestor::pipeline::Pipeline> pipeline_;
 };
 
 } // namespace orchestrator
