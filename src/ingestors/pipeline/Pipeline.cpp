@@ -1,7 +1,6 @@
 #include "Pipeline.h"
 #include "HistoricDataManager.h"
 #include "LiveDataManager.h"
-#include "MarketDataStore.h"
 #include <algorithm>
 #include <chrono>
 #include <cctype>
@@ -13,11 +12,27 @@ Pipeline::Pipeline(
     std::shared_ptr<orchestrator::interfaces::ingestor::ILiveIngestor> liveIngestor,
     std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator,
     std::shared_ptr<orchestrator::interfaces::storage::ICandleStorage> candleStorage,
-    const std::vector<StockSymbol>& stocks
+    const std::vector<StockSymbol>& stocks,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1min,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1hour,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1day,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_5min,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_15min,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_30min,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_4hour,
+    std::mutex& dataMutex
 ) : authenticator_(std::move(authenticator)),
     stocks_(stocks),
     running_(false),
-    logger_(orchestrator::common::Logger::get("Pipeline")) {
+    logger_(orchestrator::common::Logger::get("Pipeline")),
+    data_1min_(data_1min),
+    data_1hour_(data_1hour),
+    data_1day_(data_1day),
+    data_5min_(data_5min),
+    data_15min_(data_15min),
+    data_30min_(data_30min),
+    data_4hour_(data_4hour),
+    dataMutex_(dataMutex) {
     
     // Initialize managers
     historicManager_ = std::make_unique<HistoricDataManager>(
@@ -30,8 +45,15 @@ Pipeline::Pipeline(
         stocks_
     );
     
-    aggregator_ = std::make_unique<orchestrator::common::CandleAggregator>();
-    dataStore_ = std::make_unique<MarketDataStore>();
+    // Create aggregator with callbacks to Pipeline's storage references
+    aggregator_ = std::make_unique<orchestrator::common::CandleAggregator>(
+        [this](const std::string& symbol, const std::string& timeframe) {
+            return this->getCandles(symbol, timeframe);
+        },
+        [this](const std::string& symbol, const std::string& timeframe, const orchestrator::common::Candle& candle) {
+            this->updateCandle(symbol, timeframe, candle);
+        }
+    );
     
     // Print all stocks passed to constructor
     logger_->info("Pipeline constructor called with {} stocks:", stocks_.size());
@@ -46,10 +68,26 @@ Pipeline::Pipeline(
     std::shared_ptr<orchestrator::interfaces::ingestor::ILiveIngestor> liveIngestor,
     std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator,
     std::shared_ptr<orchestrator::interfaces::storage::ICandleStorage> candleStorage,
-    const std::string& csvFilename
+    const std::string& csvFilename,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1min,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1hour,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1day,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_5min,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_15min,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_30min,
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_4hour,
+    std::mutex& dataMutex
 ) : authenticator_(std::move(authenticator)),
     running_(false),
-    logger_(orchestrator::common::Logger::get("Pipeline")) {
+    logger_(orchestrator::common::Logger::get("Pipeline")),
+    data_1min_(data_1min),
+    data_1hour_(data_1hour),
+    data_1day_(data_1day),
+    data_5min_(data_5min),
+    data_15min_(data_15min),
+    data_30min_(data_30min),
+    data_4hour_(data_4hour),
+    dataMutex_(dataMutex) {
     
     // Parse CSV file using MarketWatchParser
     logger_->info("Loading stocks from CSV file: {}", csvFilename);
@@ -100,8 +138,15 @@ Pipeline::Pipeline(
         stocks_
     );
     
-    aggregator_ = std::make_unique<orchestrator::common::CandleAggregator>();
-    dataStore_ = std::make_unique<MarketDataStore>();
+    // Create aggregator with callbacks to Pipeline's storage references
+    aggregator_ = std::make_unique<orchestrator::common::CandleAggregator>(
+        [this](const std::string& symbol, const std::string& timeframe) {
+            return this->getCandles(symbol, timeframe);
+        },
+        [this](const std::string& symbol, const std::string& timeframe, const orchestrator::common::Candle& candle) {
+            this->updateCandle(symbol, timeframe, candle);
+        }
+    );
 }
 
 Pipeline::~Pipeline() {
@@ -136,8 +181,8 @@ void Pipeline::run() {
             // Generate storage key from exchange|tokenId for efficient live updates
             std::string storageKey = makeStorageKey(stock.exchange, stock.tokenId);
             
-            // Store in memory using exchange|tokenId as key
-            dataStore_->storeCandles(storageKey, "1min", candles);
+            // Store in MarketOrchestrator using exchange|tokenId as key
+            storeCandles(storageKey, "1min", candles);
             
             // Initialize aggregator with candles using exchange|tokenId as key
             aggregator_->aggregateFromMinuteCandles(storageKey, candles);
@@ -190,7 +235,7 @@ std::vector<orchestrator::common::Candle> Pipeline::getMarketData(
     // Try to interpret symbol as storage key (exchange|tokenId) first
     // If it contains '|', treat it as storage key directly
     if (symbol.find('|') != std::string::npos) {
-        return dataStore_->getCandles(symbol, timeframe);
+        return getCandles(symbol, timeframe);
     }
     
     // Otherwise, treat as ticker and convert to storage key
@@ -199,7 +244,7 @@ std::vector<orchestrator::common::Candle> Pipeline::getMarketData(
         logger_->warn("Symbol not found for ticker: {}", symbol);
         return {};
     }
-    return dataStore_->getCandles(storageKey, timeframe);
+    return getCandles(storageKey, timeframe);
 }
 
 std::optional<orchestrator::common::Candle> Pipeline::getLiveCandle(
@@ -356,8 +401,8 @@ void Pipeline::processLiveUpdate(const json& marketData) {
         // Get current minute timestamp (rounded down)
         int64_t currentMinute = (timestamp / 60) * 60;
 
-        // Get existing candles using storage key (exchange|tokenId)
-        auto candles = dataStore_->getCandles(storageKey, "1min");
+        // Get existing candles using storage key (exchange|tokenId) from MarketOrchestrator
+        auto candles = getCandles(storageKey, "1min");
         
         // Find or create candle for current minute
         auto it = std::find_if(candles.rbegin(), candles.rend(),
@@ -385,8 +430,8 @@ void Pipeline::processLiveUpdate(const json& marketData) {
             candle.Volume = 0; // Volume not available in this format
         }
 
-        // Update in data store using storage key (exchange|tokenId)
-        dataStore_->updateCandle(storageKey, "1min", candle);
+        // Update in MarketOrchestrator using storage key (exchange|tokenId)
+        updateCandle(storageKey, "1min", candle);
         
         // Update aggregator (handles timeframe aggregation) using storage key
         aggregator_->updateMinuteCandle(storageKey, candle);
@@ -421,6 +466,106 @@ void Pipeline::timeUpdateThread() {
     }
 
     logger_->info("Time update thread stopped");
+}
+
+void Pipeline::storeCandles(const std::string& symbol, 
+                            const std::string& timeframe,
+                            const std::vector<orchestrator::common::Candle>& candles) {
+    std::lock_guard<std::mutex> lock(dataMutex_);
+    
+    if (timeframe == "1min") {
+        data_1min_[symbol] = candles;
+    } else if (timeframe == "1hour") {
+        data_1hour_[symbol] = candles;
+    } else if (timeframe == "1day") {
+        data_1day_[symbol] = candles;
+    } else if (timeframe == "5min") {
+        data_5min_[symbol] = candles;
+    } else if (timeframe == "15min") {
+        data_15min_[symbol] = candles;
+    } else if (timeframe == "30min") {
+        data_30min_[symbol] = candles;
+    } else if (timeframe == "4hour") {
+        data_4hour_[symbol] = candles;
+    }
+}
+
+std::vector<orchestrator::common::Candle> Pipeline::getCandles(
+    const std::string& symbol,
+    const std::string& timeframe
+) const {
+    std::lock_guard<std::mutex> lock(dataMutex_);
+    
+    if (timeframe == "1min") {
+        auto it = data_1min_.find(symbol);
+        return (it != data_1min_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
+    } else if (timeframe == "1hour") {
+        auto it = data_1hour_.find(symbol);
+        return (it != data_1hour_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
+    } else if (timeframe == "1day") {
+        auto it = data_1day_.find(symbol);
+        return (it != data_1day_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
+    } else if (timeframe == "5min") {
+        auto it = data_5min_.find(symbol);
+        return (it != data_5min_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
+    } else if (timeframe == "15min") {
+        auto it = data_15min_.find(symbol);
+        return (it != data_15min_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
+    } else if (timeframe == "30min") {
+        auto it = data_30min_.find(symbol);
+        return (it != data_30min_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
+    } else if (timeframe == "4hour") {
+        auto it = data_4hour_.find(symbol);
+        return (it != data_4hour_.end()) ? it->second : std::vector<orchestrator::common::Candle>{};
+    }
+    
+    return {};
+}
+
+void Pipeline::updateCandle(const std::string& symbol,
+                            const std::string& timeframe,
+                            const orchestrator::common::Candle& candle) {
+    std::lock_guard<std::mutex> lock(dataMutex_);
+    
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>* targetMap = nullptr;
+    
+    if (timeframe == "1min") {
+        targetMap = &data_1min_;
+    } else if (timeframe == "1hour") {
+        targetMap = &data_1hour_;
+    } else if (timeframe == "1day") {
+        targetMap = &data_1day_;
+    } else if (timeframe == "5min") {
+        targetMap = &data_5min_;
+    } else if (timeframe == "15min") {
+        targetMap = &data_15min_;
+    } else if (timeframe == "30min") {
+        targetMap = &data_30min_;
+    } else if (timeframe == "4hour") {
+        targetMap = &data_4hour_;
+    } else {
+        return; // Unknown timeframe
+    }
+    
+    auto& candles = (*targetMap)[symbol];
+    
+    // Find existing candle with same timestamp
+    auto it = std::find_if(candles.begin(), candles.end(),
+        [&candle](const orchestrator::common::Candle& c) {
+            return c.DT == candle.DT;
+        });
+    
+    if (it != candles.end()) {
+        // Update existing candle
+        *it = candle;
+    } else {
+        // Add new candle and keep sorted
+        candles.push_back(candle);
+        std::sort(candles.begin(), candles.end(),
+            [](const orchestrator::common::Candle& a, const orchestrator::common::Candle& b) {
+                return a.DT < b.DT;
+            });
+    }
 }
 
 } // namespace orchestrator::ingestor::pipeline

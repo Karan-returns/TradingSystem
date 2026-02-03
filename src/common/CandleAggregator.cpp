@@ -3,37 +3,18 @@
 
 namespace orchestrator::common {
 
-CandleAggregator::CandleAggregator()
-    : logger_(Logger::get("CandleAggregator")) {
+CandleAggregator::CandleAggregator(
+    GetCandlesCallback getCandlesCallback,
+    StoreCandleCallback storeCandleCallback)
+    : getCandlesCallback_(std::move(getCandlesCallback)),
+      storeCandleCallback_(std::move(storeCandleCallback)),
+      logger_(Logger::get("CandleAggregator")) {
 }
 
 void CandleAggregator::updateMinuteCandle(const std::string& symbol, 
                                          const Candle& candle) {
-    // Store the minute candle
-    {
-        std::lock_guard<std::mutex> lock(minuteCandlesMutex_);
-        auto& candles = minuteCandles_[symbol];
-        
-        // Find or create candle for current minute
-        auto it = std::find_if(candles.rbegin(), candles.rend(),
-            [&candle](const Candle& c) {
-                return c.DT == candle.DT;
-            });
-
-        if (it != candles.rend()) {
-            // Update existing candle
-            *it = candle;
-        } else {
-            // Add new candle and keep sorted
-            candles.push_back(candle);
-            std::sort(candles.begin(), candles.end(),
-                [](const Candle& a, const Candle& b) {
-                    return a.DT < b.DT;
-                });
-        }
-    }
-
-    // Trigger aggregation for all timeframes
+    // Note: The minute candle is already stored in Pipeline's storage
+    // We just need to trigger aggregation for all timeframes
     aggregateTimeframe(symbol, 5);
     aggregateTimeframe(symbol, 15);
     aggregateTimeframe(symbol, 30);
@@ -67,13 +48,8 @@ void CandleAggregator::aggregateFromMinuteCandles(
     const std::string& symbol,
     const std::vector<Candle>& minuteCandles) {
     
-    // Store minute candles
-    {
-        std::lock_guard<std::mutex> lock(minuteCandlesMutex_);
-        minuteCandles_[symbol] = minuteCandles;
-    }
-
-    // Aggregate all timeframes
+    // Note: Minute candles are already stored in Pipeline's storage
+    // We just need to aggregate all timeframes
     aggregateTimeframe(symbol, 5);
     aggregateTimeframe(symbol, 15);
     aggregateTimeframe(symbol, 30);
@@ -120,7 +96,7 @@ void CandleAggregator::aggregateTimeframe(const std::string& symbol, int timefra
             aggregated.Volume += windowCandles[i].Volume;
         }
 
-        // Store in appropriate live candle map
+        // Store in appropriate live candle map (for quick access)
         {
             std::lock_guard<std::mutex> liveLock(liveCandleMutex_);
             
@@ -135,6 +111,22 @@ void CandleAggregator::aggregateTimeframe(const std::string& symbol, int timefra
             }
         }
 
+        // Also store in Pipeline's storage via callback
+        std::string timeframeStr;
+        if (timeframeMinutes == 5) {
+            timeframeStr = "5min";
+        } else if (timeframeMinutes == 15) {
+            timeframeStr = "15min";
+        } else if (timeframeMinutes == 30) {
+            timeframeStr = "30min";
+        } else if (timeframeMinutes == 240) {
+            timeframeStr = "4hour";
+        }
+        
+        if (!timeframeStr.empty() && storeCandleCallback_) {
+            storeCandleCallback_(symbol, timeframeStr, aggregated);
+        }
+
     } catch (const std::exception& e) {
         logger_->error("Error aggregating timeframe {} for {}: {}", timeframeMinutes, symbol, e.what());
     }
@@ -147,9 +139,11 @@ int64_t CandleAggregator::getCurrentTime() const {
 }
 
 std::vector<Candle> CandleAggregator::getMinuteCandles(const std::string& symbol) const {
-    std::lock_guard<std::mutex> lock(minuteCandlesMutex_);
-    auto it = minuteCandles_.find(symbol);
-    return (it != minuteCandles_.end()) ? it->second : std::vector<Candle>{};
+    // Get 1min candles from Pipeline's storage via callback
+    if (getCandlesCallback_) {
+        return getCandlesCallback_(symbol, "1min");
+    }
+    return {};
 }
 
 } // namespace orchestrator::common

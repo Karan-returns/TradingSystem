@@ -16,11 +16,12 @@
 #include "../../interfaces/ingestors/IAuthenticator.h"
 #include "../../interfaces/storage/ICandleStorage.h"
 #include "HistoricDataManager.h"  // For StockSymbol
+#include <unordered_map>
+#include <mutex>
 
 // Forward declarations
 namespace orchestrator::ingestor::pipeline {
     class LiveDataManager;
-    class MarketDataStore;
 }
 
 namespace orchestrator::ingestor::pipeline {
@@ -54,13 +55,22 @@ public:
      * @param authenticator Shared pointer to authenticator
      * @param candleStorage Shared pointer to candle storage
      * @param stocks Vector of stock symbols to process
+     * @param dataMaps References to MarketOrchestrator's data maps
      */
     Pipeline(
         std::shared_ptr<orchestrator::interfaces::ingestor::IHistoricIngestor> historicIngestor,
         std::shared_ptr<orchestrator::interfaces::ingestor::ILiveIngestor> liveIngestor,
         std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator,
         std::shared_ptr<orchestrator::interfaces::storage::ICandleStorage> candleStorage,
-        const std::vector<StockSymbol>& stocks
+        const std::vector<StockSymbol>& stocks,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1min,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1hour,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1day,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_5min,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_15min,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_30min,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_4hour,
+        std::mutex& dataMutex
     );
 
     /**
@@ -71,13 +81,22 @@ public:
      * @param authenticator Shared pointer to authenticator
      * @param candleStorage Shared pointer to candle storage
      * @param csvFilename Path to MarketWatch CSV file to parse
+     * @param dataMaps References to MarketOrchestrator's data maps
      */
     Pipeline(
         std::shared_ptr<orchestrator::interfaces::ingestor::IHistoricIngestor> historicIngestor,
         std::shared_ptr<orchestrator::interfaces::ingestor::ILiveIngestor> liveIngestor,
         std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator,
         std::shared_ptr<orchestrator::interfaces::storage::ICandleStorage> candleStorage,
-        const std::string& csvFilename
+        const std::string& csvFilename,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1min,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1hour,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1day,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_5min,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_15min,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_30min,
+        std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_4hour,
+        std::mutex& dataMutex
     );
 
     /**
@@ -142,6 +161,7 @@ public:
         const std::string& timeframe
     ) const;
 
+
 private:
     /**
      * Background thread function for periodic updates.
@@ -187,11 +207,35 @@ private:
      */
     std::string findSymbolFromToken(const std::string& tokenId, const std::string& exchange) const;
 
+    /**
+     * Store candles for a symbol and timeframe (internal use).
+     * Thread-safe.
+     */
+    void storeCandles(const std::string& symbol, 
+                     const std::string& timeframe,
+                     const std::vector<orchestrator::common::Candle>& candles);
+
+    /**
+     * Get candles for a symbol and timeframe (internal use).
+     * Thread-safe.
+     */
+    std::vector<orchestrator::common::Candle> getCandles(
+        const std::string& symbol,
+        const std::string& timeframe
+    ) const;
+
+    /**
+     * Update or add a single candle (internal use).
+     * Thread-safe.
+     */
+    void updateCandle(const std::string& symbol,
+                     const std::string& timeframe,
+                     const orchestrator::common::Candle& candle);
+
     // Components
     std::unique_ptr<HistoricDataManager> historicManager_;
     std::unique_ptr<LiveDataManager> liveManager_;
     std::unique_ptr<orchestrator::common::CandleAggregator> aggregator_;
-    std::unique_ptr<MarketDataStore> dataStore_;
 
     // Dependencies
     std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator_;
@@ -203,6 +247,16 @@ private:
 
     // Logger
     std::shared_ptr<spdlog::logger> logger_;
+
+    // References to MarketOrchestrator's data maps
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1min_;
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1hour_;
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_1day_;
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_5min_;
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_15min_;
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_30min_;
+    std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& data_4hour_;
+    std::mutex& dataMutex_;
 };
 
 } // namespace orchestrator::ingestor::pipeline

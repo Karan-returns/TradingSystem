@@ -6,6 +6,7 @@
 #include "../../src/ingestors/storage/CandleStorage.h"
 #include "../../src/storage/Mongo.h"
 #include "../../src/common/MarketWatchParser.h"
+#include "../../src/orchestrator/MarketOrchestrator.h"
 #include <spdlog/spdlog.h>
 #include <iostream>
 #include <thread>
@@ -156,12 +157,21 @@ TEST(PipelineTest, RunPipeline) {
         
         // Step 5.5: Create Pipeline with stock vector
         std::cout << "[Step 5.5] Creating pipeline with stock vector...\n";
+        auto& orchestrator = orchestrator::MarketOrchestrator::getInstance();
         Pipeline pipeline(
             historicIngestor,
             liveIngestor,
             authenticator,
             candleStorage,
-            stocks
+            stocks,
+            orchestrator.getData1min(),
+            orchestrator.getData1hour(),
+            orchestrator.getData1day(),
+            orchestrator.getData5min(),
+            orchestrator.getData15min(),
+            orchestrator.getData30min(),
+            orchestrator.getData4hour(),
+            orchestrator.getDataMutex()
         );
         std::cout << "✅ Pipeline created with " << stocks.size() << " stocks\n\n";
 

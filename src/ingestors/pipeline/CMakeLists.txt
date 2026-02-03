@@ -2,9 +2,9 @@ add_library(pipeline
     Pipeline.cpp
     HistoricDataManager.cpp
     LiveDataManager.cpp
-    MarketDataStore.cpp
     ${CMAKE_SOURCE_DIR}/src/common/MarketWatchParser.cpp
     ${CMAKE_SOURCE_DIR}/src/common/CandleAggregator.cpp
+    ${CMAKE_SOURCE_DIR}/src/orchestrator/MarketOrchestrator.cpp
 )
 
 target_include_directories(pipeline PUBLIC

@@ -6,6 +6,7 @@
 #include <mutex>
 #include <optional>
 #include <chrono>
+#include <functional>
 #include "Candle.h"
 #include "Logger.h"
 
@@ -14,10 +15,23 @@ namespace orchestrator::common {
 /**
  * Handles aggregation of 1-minute candles into higher timeframes.
  * Manages live candles for computed timeframes (5min, 15min, 30min, 4hour).
+ * Uses callbacks to read from and write to Pipeline's storage.
  */
 class CandleAggregator {
 public:
-    CandleAggregator();
+    // Callback types for reading/writing candles
+    using GetCandlesCallback = std::function<std::vector<Candle>(const std::string&, const std::string&)>;
+    using StoreCandleCallback = std::function<void(const std::string&, const std::string&, const Candle&)>;
+
+    /**
+     * Constructor with callbacks for reading/writing candles.
+     * @param getCandlesCallback Callback to get candles from storage
+     * @param storeCandleCallback Callback to store aggregated candle to storage
+     */
+    CandleAggregator(
+        GetCandlesCallback getCandlesCallback,
+        StoreCandleCallback storeCandleCallback
+    );
 
     /**
      * Update 1-minute candle and trigger aggregation for all timeframes.
@@ -60,19 +74,19 @@ private:
     int64_t getCurrentTime() const;
 
     /**
-     * Get reference to 1-minute candles for a symbol.
+     * Get reference to 1-minute candles for a symbol from Pipeline storage.
      */
     std::vector<Candle> getMinuteCandles(const std::string& symbol) const;
+
+    // Callbacks for reading/writing candles
+    GetCandlesCallback getCandlesCallback_;
+    StoreCandleCallback storeCandleCallback_;
 
     mutable std::mutex liveCandleMutex_;
     std::unordered_map<std::string, Candle> liveCandle_5min_;
     std::unordered_map<std::string, Candle> liveCandle_15min_;
     std::unordered_map<std::string, Candle> liveCandle_30min_;
     std::unordered_map<std::string, Candle> liveCandle_4hour_;
-    
-    // Store latest 1-minute candles for aggregation
-    mutable std::mutex minuteCandlesMutex_;
-    std::unordered_map<std::string, std::vector<Candle>> minuteCandles_;
 
     std::shared_ptr<spdlog::logger> logger_;
 };
