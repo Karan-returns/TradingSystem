@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 #include "../../src/orchestrator/MarketOrchestrator.h"
+#include "../../src/common/MarketWatchParser.h"
+#include "../../src/ingestors/pipeline/HistoricDataManager.h"
+#include "../../src/strategies/RSI/RSIStrategy.h"
 #include <spdlog/spdlog.h>
 #include <iostream>
 #include <thread>
@@ -9,6 +12,8 @@
 #include <cstdlib>
 
 using namespace orchestrator;
+using orchestrator::common::parseMarketWatchCSV;
+using orchestrator::ingestor::pipeline::StockSymbol;
 
 // Global flag for graceful shutdown
 std::atomic<bool> g_running{true};
@@ -28,13 +33,34 @@ TEST(MarketOrchestratorTest, RunEnrichMoneyPipeline) {
         // Get CSV filename from environment or use default
         const char* csvFileEnv = std::getenv("MARKET_WATCH_CSV");
         std::string csvFilename = csvFileEnv ? csvFileEnv : "test_market_watch.csv";
+
+        // Parse CSV and build a list of at most 5 stocks
+        auto entries = parseMarketWatchCSV(csvFilename);
+        ASSERT_GE(entries.size(), 5u) << "Need at least 5 symbols in market watch CSV";
+
+        std::vector<StockSymbol> stocks;
+        stocks.reserve(5);
+        for (std::size_t i = 0; i < 5 && i < entries.size(); ++i) {
+            const auto& key = entries[i].first;  // "EXCHANGE|TOKENID"
+            const auto& ticker = entries[i].second;
+
+            auto pipePos = key.find('|');
+            if (pipePos == std::string::npos) {
+                continue;
+            }
+            std::string exchange = key.substr(0, pipePos);
+            std::string tokenId = key.substr(pipePos + 1);
+            stocks.emplace_back(exchange, tokenId, ticker);
+        }
+
+        ASSERT_EQ(stocks.size(), 5u) << "Failed to build 5 valid StockSymbol entries from CSV";
         
-        std::cout << "Starting EnrichMoney pipeline..." << std::endl;
+        std::cout << "Starting EnrichMoney pipeline with 5 stocks..." << std::endl;
         std::cout << "CSV File: " << csvFilename << std::endl;
         std::cout << "Configuration will be read from environment variables or use defaults\n\n";
         
-        // Run the pipeline - it will handle all setup internally
-        bool success = orchestrator.runEnrichMoneyPipeline(csvFilename);
+        // Run the pipeline with only the selected 5 stocks
+        bool success = orchestrator.runEnrichMoneyPipeline(stocks);
         
         if (!success) {
             std::cerr << "❌ Failed to start pipeline\n";
@@ -46,7 +72,7 @@ TEST(MarketOrchestratorTest, RunEnrichMoneyPipeline) {
         
         // Monitor for 30 seconds
         int checkCount = 0;
-        const int testDurationSeconds = 30;
+        const int testDurationSeconds = 3000;
         const int totalChecks = testDurationSeconds / 5;
         
         while (checkCount < totalChecks && g_running.load()) {
@@ -54,9 +80,22 @@ TEST(MarketOrchestratorTest, RunEnrichMoneyPipeline) {
             checkCount++;
             
             std::cout << "✓ Pipeline running (" << (checkCount * 5) << "s elapsed)\n";
-            
-            // You can add checks here to verify data is being collected
-            // For example, check if candles are being stored in MarketOrchestrator
+
+            // Print RSI status for the first stock so we can see when it starts updating
+            auto* rsi = orchestrator.getRsiStrategy();
+            if (rsi && !stocks.empty()) {
+                std::string storageKey = stocks[0].exchange + "|" + stocks[0].tokenId;
+                const auto& rsiSeries = rsi->getRsiSeries(storageKey);
+                if (!rsiSeries.empty()) {
+                    std::cout << "  RSI for " << storageKey
+                              << " count=" << rsiSeries.size()
+                              << " latest=" << rsiSeries.back() << "\n";
+                } else {
+                    std::cout << "  RSI for " << storageKey << " not yet computed\n";
+                }
+            } else {
+                std::cout << "  RSI strategy not initialized yet\n";
+            }
         }
         
         // Stop the pipeline

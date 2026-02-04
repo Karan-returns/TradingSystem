@@ -1,0 +1,80 @@
+#pragma once
+
+#include "interfaces/strategies/IStrategy.h"
+#include "StrategyRegistry.h"
+#include <nlohmann::json.hpp>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace orchestrator::strategies {
+
+/**
+ * @brief Executes strategy evaluations requested by higher-level components (e.g. LLM, UI, orchestrator).
+ *
+ * StrategyExecutor handles:
+ * - Validating strategy execution requests
+ * - Looking up strategies from StrategyRegistry
+ * - Invoking strategies with the provided context / parameters
+ * - Returning results in a JSON / LLM-compatible format
+ * - Error handling and validation
+ *
+ * Typical usage is to route a "run strategy" request to a concrete IStrategy implementation.
+ *
+ * @example
+ *   StrategyExecutor executor;
+ *   nlohmann::json request = {
+ *     {"name", "ATR"},
+ *     {"context", {
+ *        {"symbol", "RELIANCE"},
+ *        {"timeframe", "5m"}
+ *     }}
+ *   };
+ *   auto result = executor.execute_strategy(request);
+ */
+class StrategyExecutor {
+public:
+  /**
+   * @brief Construct StrategyExecutor with optional StrategyRegistry reference.
+   * @param registry StrategyRegistry instance (defaults to singleton)
+   */
+  explicit StrategyExecutor(StrategyRegistry* registry = nullptr);
+
+  /**
+   * @brief Execute a single strategy request.
+   *
+   * Expected JSON format:
+   * {
+   *   "name": "ATR",              // required: strategy name
+   *   "context": { ... },         // optional: execution context (symbol, timeframe, etc.)
+   *   "parameters": { ... }       // optional: strategy-specific parameters / overrides
+   * }
+   *
+   * @param request JSON object describing the strategy to execute
+   * @return JSON result of strategy execution (shape defined by implementation)
+   *
+   * @throws std::invalid_argument if request is malformed
+   * @throws std::runtime_error if strategy not found or execution fails
+   */
+  nlohmann::json execute_strategy(const nlohmann::json& request);
+
+  /**
+   * @brief Execute multiple strategy requests, potentially in parallel (future enhancement).
+   *
+   * @param requests Array of strategy execution requests
+   * @return Array of JSON results in the same order as requests
+   */
+  std::vector<nlohmann::json> execute_strategies(const std::vector<nlohmann::json>& requests);
+
+private:
+  StrategyRegistry* registry_;
+
+  /**
+   * @brief Validate a single strategy execution request.
+   * @param request JSON strategy request
+   * @throws std::invalid_argument if validation fails
+   */
+  void validate_request(const nlohmann::json& request) const;
+};
+
+} // namespace orchestrator::strategies

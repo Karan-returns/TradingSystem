@@ -134,6 +134,8 @@ target_link_libraries(test_market_orchestrator PRIVATE
     GTest::gtest_main
     nlohmann_json::nlohmann_json
     spdlog::spdlog
+    strategy
+    rsi_lib
     mongo::mongocxx_static
     mongo::bsoncxx_static
 )
@@ -170,6 +172,38 @@ target_sources(test_marketwatch PRIVATE
 
 # Set output directory to build root instead of build/tests
 set_target_properties(test_marketwatch PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
+# Test executable for RSI pipeline
+add_executable(test_rsi_pipeline
+    test_rsi_pipeline.cpp
+)
+
+target_include_directories(test_rsi_pipeline PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+target_link_libraries(test_rsi_pipeline PRIVATE
+    pipeline
+    enrich_historic
+    enrich_live
+    enrich_auth
+    candle_storage
+    storage
+    networking
+    GTest::gtest
+    GTest::gtest_main
+    nlohmann_json::nlohmann_json
+    spdlog::spdlog
+    strategy
+    rsi_lib
+    mongo::mongocxx_static
+    mongo::bsoncxx_static
+)
+
+set_target_properties(test_rsi_pipeline PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
@@ -225,4 +259,5 @@ add_test(NAME EnrichLiveTest COMMAND test_enrich_live)
 add_test(NAME MongoTest COMMAND test_mongo)
 add_test(NAME MarketOrchestratorTest COMMAND test_market_orchestrator)
 add_test(NAME MarketWatchTest COMMAND test_marketwatch)
+add_test(NAME RSIPipelineTest COMMAND test_rsi_pipeline)
 

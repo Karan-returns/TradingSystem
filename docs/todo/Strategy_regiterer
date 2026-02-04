@@ -1,0 +1,132 @@
+#pragma once
+
+#include "interfaces/strategies/IStrategy.h"
+#include <memory>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <nlohmann/json.hpp>
+#include <yaml-cpp/yaml.h>
+
+namespace orchestrator::strategies {
+
+/**
+ * @brief Thread-safe singleton registry for managing trading strategies.
+ *
+ * The StrategyRegistry serves two main purposes:
+ * 1. Provides strategy metadata/definitions to orchestrators or UIs
+ * 2. Allows lookup of concrete strategy instances for execution
+ *
+ * Strategies can be registered either:
+ * - Statically: Strategies register themselves via register_strategy()
+ * - Via config: Load strategies from YAML configuration
+ *
+ * @example
+ *   // Register a strategy
+ *   auto atr_strategy = std::make_shared<ATRStrategy>();
+ *   StrategyRegistry::instance().register_strategy(atr_strategy);
+ *
+ *   // List all strategies
+ *   auto names = StrategyRegistry::instance().list_strategies();
+ *
+ *   // Lookup and execute a strategy
+ *   auto strat = StrategyRegistry::instance().get_strategy("ATR");
+ *   if (strat) {
+ *       strat->calculate(manager);
+ *   }
+ */
+class StrategyRegistry {
+public:
+  /**
+   * @brief Get the singleton instance of StrategyRegistry.
+   * @return Reference to the StrategyRegistry instance
+   */
+  static StrategyRegistry& instance() {
+    static StrategyRegistry registry;
+    return registry;
+  }
+
+  /**
+   * @brief Register a strategy instance.
+   *
+   * @param strategy Shared pointer to strategy implementation
+   * @throws std::runtime_error if a strategy with the same name already exists
+   */
+  void register_strategy(std::shared_ptr<interfaces::strategy::IStrategy> strategy);
+
+  /**
+   * @brief Register strategies from YAML configuration.
+   *
+   * Expected YAML format (example):
+   *
+   * strategies:
+   *   - name: ATR
+   *     type: atr
+   *     enabled: true
+   *     config:
+   *       period: 14
+   *   - name: BollingerBands
+   *     type: bollinger_bands
+   *     enabled: false
+   *    *
+   * Concrete construction from `type` + `config` is left to the implementation.
+   *
+   * @param config YAML node containing strategy configurations
+   */
+  void register_from_config(const YAML::Node& config);
+
+  /**
+   * @brief Get a strategy instance by name.
+   *
+   * @param name Strategy name (as returned by IStrategy::getName())
+   * @return Shared pointer to strategy, or nullptr if not found
+   */
+  std::shared_ptr<interfaces::strategy::IStrategy> get_strategy(const std::string& name) const;
+
+  /**
+   * @brief Get strategy metadata in JSON format (for UIs / external systems).
+   *
+   * Each JSON definition can contain fields like:
+   * - name
+   * - type
+   * - description
+   * - configurable parameters
+   *
+   * @return Vector of JSON strategy definitions
+   */
+  std::vector<nlohmann::json> get_strategy_definitions() const;
+
+  /**
+   * @brief Check if a strategy with the given name is registered.
+   *
+   * @param name Strategy name
+   * @return True if strategy exists, false otherwise
+   */
+  bool has_strategy(const std::string& name) const;
+
+  /**
+   * @brief Get a list of all registered strategy names.
+   *
+   * @return Vector of strategy names
+   */
+  std::vector<std::string> list_strategies() const;
+
+  /**
+   * @brief Clear all registered strategies (mainly for testing).
+   */
+  void clear();
+
+private:
+  StrategyRegistry() = default;
+  ~StrategyRegistry() = default;
+  StrategyRegistry(const StrategyRegistry&) = delete;
+  StrategyRegistry& operator=(const StrategyRegistry&) = delete;
+
+  // Thread-safe storage: shared_mutex allows concurrent reads, exclusive writes
+  mutable std::shared_mutex mutex_;
+  std::unordered_map<std::string, std::shared_ptr<interfaces::strategy::IStrategy>> strategies_;
+};
+
+} // namespace orchestrator::strategies

@@ -1,6 +1,8 @@
 add_library(rsi_lib
     RSI.cpp
     RSI.h
+    RSIStrategy.cpp
+    RSIStrategy.h
 )
 target_include_directories(rsi_lib
   PUBLIC

@@ -29,6 +29,7 @@ add_subdirectory(src/networking)
 add_subdirectory(src/ingestors)
 add_subdirectory(src/storage)
 add_subdirectory(src/strategies)
+add_subdirectory(src/strategy)
 add_subdirectory(src/oms)
 
 # Add tests if enabled

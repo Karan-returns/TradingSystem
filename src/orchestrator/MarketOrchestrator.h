@@ -10,6 +10,16 @@
 // Forward declarations
 namespace orchestrator::ingestor::pipeline {
     class Pipeline;
+    struct StockSymbol;
+}
+
+namespace orchestrator::strategy {
+class StrategyExecutor;
+class StrategyManager;
+}
+
+namespace orchestrator::strategies {
+class RSIStrategy;
 }
 
 namespace orchestrator {
@@ -48,6 +58,21 @@ public:
      */
     bool runEnrichMoneyPipeline(
         const std::string& csvFilename = "",
+        const std::string& mobile = "",
+        const std::string& partnerCode = "",
+        const std::string& partnerChannel = "",
+        const std::string& apiKey = "",
+        const std::string& mongoUri = "",
+        const std::string& mongoDbName = "trading_terminal",
+        const std::string& mongoCollectionName = "candles"
+    );
+
+    /**
+     * Run EnrichMoney pipeline for an explicit list of stocks.
+     * This is primarily intended for testing with a limited stock universe.
+     */
+    bool runEnrichMoneyPipeline(
+        const std::vector<orchestrator::ingestor::pipeline::StockSymbol>& stocks,
         const std::string& mobile = "",
         const std::string& partnerCode = "",
         const std::string& partnerChannel = "",
@@ -98,6 +123,15 @@ private:
 
     // Pipeline instance (managed by MarketOrchestrator)
     std::unique_ptr<orchestrator::ingestor::pipeline::Pipeline> pipeline_;
+
+    // Strategy components
+    std::unique_ptr<orchestrator::strategy::StrategyExecutor> strategyExecutor_;
+    std::unique_ptr<orchestrator::strategies::RSIStrategy> rsiStrategy_;
+    std::unique_ptr<orchestrator::strategy::StrategyManager> strategyManager_;
+
+public:
+    // Accessor used mainly for testing/inspection
+    orchestrator::strategies::RSIStrategy* getRsiStrategy() { return rsiStrategy_.get(); }
 };
 
 } // namespace orchestrator
