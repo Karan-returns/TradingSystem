@@ -9,8 +9,8 @@
 
 #include <chrono>
 
-#include "../../common/Candle.h"
-#include "../../interfaces/strategies/IStrategy.h"
+#include "common/Candle.h"
+#include "interfaces/strategies/IStrategy.h"
 #include "RSI.h"
 
 namespace orchestrator::strategy {

@@ -2,7 +2,7 @@
 
 #include <vector>
 #include <string>
-#include "../../common/Candle.h"
+#include "common/Candle.h"
 
 namespace orchestrator::strategies {
 

@@ -1,3 +1,6 @@
+# Add strategies subdirectory first to build strategy libraries
+add_subdirectory(strategies)
+
 add_library(strategy
     StrategyRegistry.cpp
     StrategyExecutor.cpp

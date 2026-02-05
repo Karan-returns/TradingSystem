@@ -10,7 +10,7 @@
 #include "../strategy/StrategyManager.h"
 #include "../strategy/StrategyModels.h"
 #include "../strategy/StrategyRegistry.h"
-#include "../strategies/RSI/RSIStrategy.h"
+#include "../strategy/strategies/RSI/RSIStrategy.h"
 #include <cstdlib>
 #include <chrono>
 #include <thread>

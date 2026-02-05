@@ -1,7 +1,7 @@
 #pragma once
 
 #include <vector>
-#include "../../common/Candle.h"
+#include "common/Candle.h"
 
 namespace orchestrator::strategies {
 

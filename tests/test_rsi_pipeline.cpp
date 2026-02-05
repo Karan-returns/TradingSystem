@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "orchestrator/MarketOrchestrator.h"
-#include "strategies/RSI/RSIStrategy.h"
+#include "strategy/strategies/RSI/RSIStrategy.h"
 
 #include <chrono>
 #include <thread>

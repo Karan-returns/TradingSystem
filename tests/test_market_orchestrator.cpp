@@ -2,7 +2,7 @@
 #include "../../src/orchestrator/MarketOrchestrator.h"
 #include "../../src/common/MarketWatchParser.h"
 #include "../../src/ingestors/pipeline/HistoricDataManager.h"
-#include "../../src/strategies/RSI/RSIStrategy.h"
+#include "../../src/strategy/strategies/RSI/RSIStrategy.h"
 #include <spdlog/spdlog.h>
 #include <iostream>
 #include <thread>

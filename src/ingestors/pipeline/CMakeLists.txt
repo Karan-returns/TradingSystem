@@ -20,6 +20,8 @@ target_link_libraries(pipeline PUBLIC
     spdlog::spdlog
     storage
     candle_storage
+    strategy
+    rsi_lib
 )
 
 # Pipeline depends on interfaces (header-only) and other ingestors
