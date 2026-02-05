@@ -9,7 +9,8 @@
     "spdlog",
     "nlohmann-json",
     "mongo-cxx-driver",
-    "gtest"
+    "gtest",
+    "yaml-cpp"
   ]
 }
 

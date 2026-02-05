@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <spdlog/spdlog.h>
 
 namespace orchestrator::strategies {
 
@@ -45,6 +46,7 @@ void RSIStrategy::computeOnce() {
         double value = rsi(series, period_);
         if (!std::isnan(value)) {
             rsiValues_[symbol].push_back(value);
+            spdlog::info("RSI [{}] {} = {}", timeframe_, symbol, value);
         }
     }
 }

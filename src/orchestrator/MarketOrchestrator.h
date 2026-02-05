@@ -13,10 +13,22 @@ namespace orchestrator::ingestor::pipeline {
     struct StockSymbol;
 }
 
-namespace orchestrator::strategy {
-class StrategyExecutor;
-class StrategyManager;
+namespace orchestrator::interfaces::ingestor {
+class IHistoricIngestor;
+class ILiveIngestor;
 }
+
+namespace orchestrator::interfaces::storage {
+class ICandleStorage;
+}
+
+namespace interfaces::ingestor {
+class IAuthenticator;
+}
+
+namespace orchestrator::strategy {
+class StrategyOrchestrator;
+} // namespace orchestrator::strategy
 
 namespace orchestrator::strategies {
 class RSIStrategy;
@@ -38,9 +50,19 @@ namespace orchestrator {
 class MarketOrchestrator {
 public:
     /**
-     * Get singleton instance of MarketOrchestrator.
+     * Construct a MarketOrchestrator with explicit ingestor dependencies.
+     *
+     * MarketOrchestrator keeps shared ownership of these components and uses
+     * them when constructing and running the ingestion pipeline.
      */
-    static MarketOrchestrator& getInstance();
+    MarketOrchestrator(
+        std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator,
+        std::shared_ptr<orchestrator::interfaces::ingestor::IHistoricIngestor> historicIngestor,
+        std::shared_ptr<orchestrator::interfaces::ingestor::ILiveIngestor> liveIngestor,
+        std::shared_ptr<orchestrator::interfaces::storage::ICandleStorage> candleStorage
+    );
+
+    ~MarketOrchestrator();
 
     /**
      * Run EnrichMoney pipeline with configuration from environment variables or provided parameters.
@@ -100,16 +122,7 @@ public:
     std::unordered_map<std::string, std::vector<orchestrator::common::Candle>>& getData4hour() { return data_4hour_; }
     std::mutex& getDataMutex() { return dataMutex_; }
 
-    // Delete copy and move constructors (singleton pattern)
-    MarketOrchestrator(const MarketOrchestrator&) = delete;
-    MarketOrchestrator& operator=(const MarketOrchestrator&) = delete;
-    MarketOrchestrator(MarketOrchestrator&&) = delete;
-    MarketOrchestrator& operator=(MarketOrchestrator&&) = delete;
-
 private:
-    MarketOrchestrator() = default;
-    ~MarketOrchestrator() = default;
-
     // In-memory storage for all timeframes
     // Maps: symbol (exchange|tokenId) -> vector of candles
     mutable std::mutex dataMutex_;
@@ -124,14 +137,18 @@ private:
     // Pipeline instance (managed by MarketOrchestrator)
     std::unique_ptr<orchestrator::ingestor::pipeline::Pipeline> pipeline_;
 
-    // Strategy components
-    std::unique_ptr<orchestrator::strategy::StrategyExecutor> strategyExecutor_;
-    std::unique_ptr<orchestrator::strategies::RSIStrategy> rsiStrategy_;
-    std::unique_ptr<orchestrator::strategy::StrategyManager> strategyManager_;
+    // Ingestor dependencies (injected via constructor)
+    std::shared_ptr<::interfaces::ingestor::IAuthenticator> authenticator_;
+    std::shared_ptr<orchestrator::interfaces::ingestor::IHistoricIngestor> historicIngestor_;
+    std::shared_ptr<orchestrator::interfaces::ingestor::ILiveIngestor> liveIngestor_;
+    std::shared_ptr<orchestrator::interfaces::storage::ICandleStorage> candleStorage_;
+
+    // Strategy orchestrator (loads and runs strategies from config)
+    std::unique_ptr<orchestrator::strategy::StrategyOrchestrator> strategyOrchestrator_;
 
 public:
     // Accessor used mainly for testing/inspection
-    orchestrator::strategies::RSIStrategy* getRsiStrategy() { return rsiStrategy_.get(); }
+    orchestrator::strategies::RSIStrategy* getRsiStrategy();
 };
 
 } // namespace orchestrator

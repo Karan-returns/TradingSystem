@@ -1,0 +1,14 @@
+version: "1.0"
+
+# Strategy configurations
+# Each strategy entry will be loaded and instantiated by StrategyFactory
+strategies:
+  # RSI Strategy on 1-minute timeframe
+  - name: RSI_1min
+    type: rsi
+    timeframe: 1min
+    enabled: true
+    description: "RSI strategy running on 1-minute candles"
+    config:
+      period: 14          # RSI period (default: 14)
+      interval_ms: 60000  # Calculation interval in milliseconds (default: 60000 = 1 minute)
