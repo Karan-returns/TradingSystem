@@ -28,6 +28,8 @@ std::vector<orchestrator::common::Candle> HistoricDataManager::processStock(cons
     int64_t lastAvailableDate = getLastAvailableDate(existingCandles);
     int64_t timeNow = getCurrentTime();
 
+    
+
     logger_->info("Last available date for {}: {} (current: {})", 
                  stock.ticker, lastAvailableDate, timeNow);
 
@@ -142,10 +144,13 @@ std::string HistoricDataManager::formatTimestamp(int64_t timestamp) const {
         timestamp = getCurrentTime();
     }
 
-    std::time_t time = static_cast<std::time_t>(timestamp);
+    // Convert UTC timestamp (seconds since epoch) to IST (UTC + 5:30)
+    constexpr int64_t IST_OFFSET_SECONDS = (5 * 60 * 60) + (30 * 60);
+    std::time_t time = static_cast<std::time_t>(timestamp + IST_OFFSET_SECONDS);
     std::tm* tm = std::gmtime(&time);
     
-    // Use ISO 8601 format: YYYY-MM-DDTHH:MM:SS.000Z
+    // Use ISO 8601-like format: YYYY-MM-DDTHH:MM:SS.000Z
+    // Note: Time component is in IST (UTC+5:30) even though we keep the "Z" suffix for compatibility
     std::ostringstream oss;
     oss << std::put_time(tm, "%Y-%m-%dT%H:%M:%S.000Z");
     return oss.str();

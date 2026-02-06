@@ -14,18 +14,20 @@ using namespace orchestrator::ingestor::auth;
 using namespace orchestrator::common;
 using json = nlohmann::json;
 
-// Helper function to get current date in ISO format
+// Helper function to get current date in ISO format (IST, UTC+5:30)
 std::string getCurrentDateISO() {
-    auto now = std::time(nullptr);
+    constexpr std::time_t IST_OFFSET_SECONDS = (5 * 60 * 60) + (30 * 60);
+    auto now = std::time(nullptr) + IST_OFFSET_SECONDS;
     auto tm = *std::gmtime(&now);
     std::ostringstream oss;
     oss << std::put_time(&tm, "%Y-%m-%dT%H:%M:%S.000Z");
     return oss.str();
 }
 
-// Helper function to get date N days ago in ISO format
+// Helper function to get date N days ago in ISO format (IST, UTC+5:30)
 std::string getDateNDaysAgo(int days) {
-    auto now = std::time(nullptr);
+    constexpr std::time_t IST_OFFSET_SECONDS = (5 * 60 * 60) + (30 * 60);
+    auto now = std::time(nullptr) + IST_OFFSET_SECONDS;
     auto then = now - (days * 24 * 60 * 60);
     auto tm = *std::gmtime(&then);
     std::ostringstream oss;
@@ -33,7 +35,7 @@ std::string getDateNDaysAgo(int days) {
     return oss.str();
 }
 
-// Helper function to format timestamp for display
+// Helper function to format timestamp for display (IST, UTC+5:30)
 std::string formatTimestamp(int64_t timestamp) {
     if (timestamp == 0) return "N/A";
     
@@ -47,6 +49,10 @@ std::string formatTimestamp(int64_t timestamp) {
         timeValue = timestamp;
     }
     
+    // Convert to IST (UTC+5:30) for display to match Postman
+    constexpr time_t IST_OFFSET_SECONDS = (5 * 60 * 60) + (30 * 60);
+    timeValue += IST_OFFSET_SECONDS;
+
     auto tm = *std::gmtime(&timeValue);
     std::ostringstream oss;
     oss << std::put_time(&tm, "%Y-%m-%d %H:%M:%S");
@@ -119,9 +125,9 @@ TEST(EnrichHistoricTest, FetchHistoricData) {
     const std::string symbol = "Nifty50";
     const std::string exch = "NSE";
     const std::string interval = "minute";  // or "1min", "5min", "1day", etc.
-    const std::string period = "5";         // 5-minute candles
+    const std::string period = "1";         // 5-minute candles
     const std::string endDate = getCurrentDateISO();
-    const std::string startDate = getDateNDaysAgo(700);  // 7 days ago (reduced for faster test)
+    const std::string startDate = getDateNDaysAgo(7);  // 7 days ago (reduced for faster test)
 
     std::cout << "   Symbol: " << symbol << "\n";
     std::cout << "   Exchange: " << exch << "\n";

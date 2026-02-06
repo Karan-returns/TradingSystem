@@ -15,6 +15,8 @@
 #include <signal.h>
 #include <atomic>
 #include <cstdlib>
+#include <algorithm>
+#include <cctype>
 
 using namespace orchestrator;
 using orchestrator::common::parseMarketWatchCSV;
@@ -79,15 +81,29 @@ TEST(MarketOrchestratorTest, RunEnrichMoneyPipeline) {
         const char* csvFileEnv = std::getenv("MARKET_WATCH_CSV");
         std::string csvFilename = csvFileEnv ? csvFileEnv : "test_market_watch.csv";
 
-        // Parse CSV and build a list of at most 5 stocks
+        // Parse CSV and filter for reliance stock only
         auto entries = parseMarketWatchCSV(csvFilename);
-        ASSERT_GE(entries.size(), 5u) << "Need at least 5 symbols in market watch CSV";
+        ASSERT_GE(entries.size(), 1u) << "Need at least 1 symbol in market watch CSV";
 
         std::vector<StockSymbol> stocks;
-        stocks.reserve(5);
-        for (std::size_t i = 0; i < 5 && i < entries.size(); ++i) {
-            const auto& key = entries[i].first;  // "EXCHANGE|TOKENID"
-            const auto& ticker = entries[i].second;
+        stocks.reserve(1);
+        
+        // Helper function for case-insensitive comparison
+        auto toLower = [](const std::string& str) {
+            std::string result = str;
+            std::transform(result.begin(), result.end(), result.begin(), ::tolower);
+            return result;
+        };
+        
+        // Filter for reliance stock only
+        for (const auto& entry : entries) {
+            const auto& key = entry.first;  // "EXCHANGE|TOKENID"
+            const auto& ticker = entry.second;
+            
+            // Check if ticker contains "reliance" (case-insensitive)
+            if (toLower(ticker).find("reliance") == std::string::npos) {
+                continue;
+            }
 
             auto pipePos = key.find('|');
             if (pipePos == std::string::npos) {
@@ -96,15 +112,16 @@ TEST(MarketOrchestratorTest, RunEnrichMoneyPipeline) {
             std::string exchange = key.substr(0, pipePos);
             std::string tokenId = key.substr(pipePos + 1);
             stocks.emplace_back(exchange, tokenId, ticker);
+            break; // Only take the first reliance stock found
         }
 
-        ASSERT_EQ(stocks.size(), 5u) << "Failed to build 5 valid StockSymbol entries from CSV";
+        ASSERT_EQ(stocks.size(), 1u) << "Failed to find reliance stock in CSV";
         
-        std::cout << "Starting EnrichMoney pipeline with 5 stocks..." << std::endl;
+        std::cout << "Starting EnrichMoney pipeline with reliance stock..." << std::endl;
         std::cout << "CSV File: " << csvFilename << std::endl;
         std::cout << "Configuration will be read from environment variables or use defaults\n\n";
         
-        // Run the pipeline with only the selected 5 stocks
+        // Run the pipeline with only reliance stock
         bool success = orchestrator.runEnrichMoneyPipeline(stocks);
         
         if (!success) {

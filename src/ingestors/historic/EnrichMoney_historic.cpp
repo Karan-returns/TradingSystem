@@ -75,6 +75,8 @@ std::vector<orchestrator::common::Candle> EnrichMoneyHistoric::fetch(
                 << "&enddate=" << end
                 << "&interval=" << interval
                 << "&period=" << period;
+
+    spdlog::info("[EnrichMoneyHistoric] Query string: {}", queryStream.str());
     
     std::string target = queryStream.str();
 
