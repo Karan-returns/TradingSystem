@@ -1,2 +1,0 @@
-Cron tab should not open many threads, it should be used such to minimize resources.
-Storage optimization techniques should be thaught

@@ -1,0 +1,16 @@
+ingestor
+- auth -->
+- historic data --> 3:40 daily call --> Candle struct
+- live data -->9:15 daily call -->unordered map
+- mongo storage --> 1 min candles will be stored
+- pipeline
+
+
+common:-
+-cronetab
+
+
+
+Problems 
+
+Questions

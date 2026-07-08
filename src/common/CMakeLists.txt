@@ -1,7 +1,7 @@
 add_library(common 
-    MetricTracker.cpp
     MongoDBTimeSeries.cpp
     Cron.cpp
+    WorkerPool.cpp
 )
 
 target_include_directories(common PUBLIC 
