@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../../common/WorkerPool.h"
-#include "../../interfaces/IStrategy.h"
+#include "../common/WorkerPool.h"
+#include "../interfaces/IStrategy.h"
 #include <atomic>
 #include <memory>
 #include <mutex>
